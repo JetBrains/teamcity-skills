@@ -1,11 +1,20 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "Auto DevOps local report, version 1",
+  "title": "Auto DevOps local report, versions 1 and 2",
   "type": "object",
   "additionalProperties": false,
   "required": ["schemaVersion", "target", "sample", "coverage", "conclusion", "evidence", "recommendations"],
   "properties": {
-    "schemaVersion": {"const": 1},
+    "schemaVersion": {"enum": [1, 2]},
+    "focus": {"enum": ["optimization", "best-practices", "both"]},
+    "summary": {
+      "type": "object", "additionalProperties": false,
+      "required": ["text", "startingRecommendationIds"],
+      "properties": {
+        "text": {"$ref": "#/definitions/text"},
+        "startingRecommendationIds": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/definitions/text"}}
+      }
+    },
     "target": {
       "type": "object", "additionalProperties": false,
       "required": ["serverUrl", "jobId", "branch", "revisions", "revisionNote", "configuration"],
@@ -29,12 +38,43 @@
           "type": "object", "additionalProperties": false,
           "required": ["source", "revision", "association", "reason"],
           "properties": {
-            "source": {"enum": ["current-settings", "run-settings", "unavailable"]},
+            "source": {"enum": ["current-settings", "run-settings", "server-yaml", "local-yaml", "mixed", "unavailable"]},
             "revision": {"type": ["string", "null"]},
             "association": {"enum": ["verified", "unverified", "mismatch"]},
             "reason": {"$ref": "#/definitions/text"}
           }
         }
+      }
+    },
+    "yaml": {
+      "type": "object", "additionalProperties": false, "required": ["sources", "jobs"],
+      "properties": {
+        "sources": {"type": "array", "items": {
+          "type": "object", "additionalProperties": false,
+          "required": ["id", "pipelineId", "kind", "location", "revision", "contentSha256", "association", "runIds", "evidenceIds", "reason"],
+          "properties": {
+            "id": {"$ref": "#/definitions/text"}, "pipelineId": {"$ref": "#/definitions/text"},
+            "kind": {"enum": ["server-yaml", "local-yaml", "local-dsl", "run-settings"]},
+            "location": {"$ref": "#/definitions/text"},
+            "revision": {"type": ["string", "null"], "minLength": 1},
+            "contentSha256": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"},
+            "association": {"enum": ["verified", "unverified", "mismatch"]},
+            "runIds": {"$ref": "#/definitions/runIds"},
+            "evidenceIds": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/definitions/text"}},
+            "reason": {"$ref": "#/definitions/text"}
+          }
+        }},
+        "jobs": {"type": "array", "items": {
+          "type": "object", "additionalProperties": false,
+          "required": ["pipelineId", "pipelineRunId", "yamlJobId", "jobId", "runId", "sourceIds", "evidenceIds"],
+          "properties": {
+            "pipelineId": {"$ref": "#/definitions/text"},
+            "pipelineRunId": {"$ref": "#/definitions/runId"}, "runId": {"$ref": "#/definitions/runId"},
+            "yamlJobId": {"$ref": "#/definitions/text"}, "jobId": {"$ref": "#/definitions/text"},
+            "sourceIds": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/definitions/text"}},
+            "evidenceIds": {"$ref": "#/definitions/texts"}
+          }
+        }}
       }
     },
     "sample": {
@@ -91,6 +131,8 @@
           "required": ["jobId", "runIds", "statisticsRunIds", "logRunIds", "state", "reason"],
           "properties": {
             "jobId": {"$ref": "#/definitions/text"}, "runIds": {"$ref": "#/definitions/runIds"},
+            "name": {"type": ["string", "null"], "minLength": 1},
+            "url": {"type": ["string", "null"], "pattern": "^https?://"},
             "statisticsRunIds": {"$ref": "#/definitions/runIds"}, "logRunIds": {"$ref": "#/definitions/runIds"},
             "state": {"enum": ["sufficient", "partial", "unexplored"]}, "reason": {"$ref": "#/definitions/text"}
           }
@@ -129,6 +171,32 @@
         "if": {"properties": {"state": {"const": "unverified"}}},
         "then": {"properties": {"nextCheck": {"$ref": "#/definitions/text"}}},
         "else": {"properties": {"evidenceIds": {"minItems": 1}}}
+      }
+    },
+    "bestPracticeAssessment": {
+      "type": "array", "minItems": 1, "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["checkId", "jobIds", "state", "configuration", "observedBehavior", "evidenceIds", "recommendationIds", "nextCheck"],
+        "properties": {
+          "checkId": {"enum": ["chain-dependencies", "trigger-placement", "artifact-packaging", "artifact-provenance", "failure-and-status", "settings-maintenance", "agent-and-timeouts", "credentials-and-trust", "checkout-and-cache", "server-database"]},
+          "scope": {"enum": ["jobs", "server"]},
+          "jobIds": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/definitions/text"}},
+          "state": {"enum": ["finding", "satisfied", "unverified", "not-applicable"]},
+          "configuration": {"$ref": "#/definitions/text"},
+          "observedBehavior": {"$ref": "#/definitions/text"},
+          "evidenceIds": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/definitions/text"}},
+          "recommendationIds": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/definitions/text"}},
+          "nextCheck": {"type": ["string", "null"], "minLength": 1}
+        },
+        "allOf": [
+          {"if": {"properties": {"state": {"const": "unverified"}}},
+           "then": {"properties": {"nextCheck": {"$ref": "#/definitions/text"}}},
+           "else": {"properties": {"evidenceIds": {"minItems": 1}}}},
+          {"if": {"properties": {"state": {"const": "finding"}}},
+           "then": {"properties": {"recommendationIds": {"minItems": 1}}}},
+          {"if": {"properties": {"checkId": {"const": "server-database"}}},
+           "then": {"required": ["scope"], "properties": {"scope": {"const": "server"}}}}
+        ]
       }
     },
     "conclusion": {"enum": ["opportunity", "none", "insufficient-evidence"]},
@@ -176,6 +244,17 @@
         "properties": {
           "id": {"$ref": "#/definitions/text"}, "rank": {"type": "integer", "minimum": 1},
           "title": {"$ref": "#/definitions/text"},
+          "problem": {"$ref": "#/definitions/text"},
+          "priorityReason": {"$ref": "#/definitions/text"},
+          "scope": {"$ref": "#/definitions/optionScope"},
+          "readiness": {"enum": ["ready-for-review", "needs-investigation"]},
+          "prerequisites": {"type": "array", "items": {"$ref": "#/definitions/prerequisite"}},
+          "changes": {"type": "array", "minItems": 1, "items": {"$ref": "#/definitions/settingChange"}},
+          "alternatives": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/definitions/text"}},
+          "alternativesReason": {"$ref": "#/definitions/text"},
+          "rollback": {"$ref": "#/definitions/rollback"},
+          "benefits": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {
+            "enum": ["performance", "cost", "correctness", "reliability", "maintainability"]}},
           "evidenceIds": {"$ref": "#/definitions/texts"},
           "proposedChange": {"$ref": "#/definitions/text"},
           "tradeoffs": {"$ref": "#/definitions/texts"},
@@ -204,6 +283,42 @@
     }
   },
   "allOf": [
+    {
+      "if": {"properties": {"schemaVersion": {"const": 2}}},
+      "then": {"required": ["focus", "collection", "summary"], "properties": {
+        "collection": {"properties": {"jobs": {"items": {"required": ["name", "url"]}}}},
+        "recommendations": {"items": {
+          "required": ["problem", "priorityReason", "scope", "readiness", "prerequisites", "changes", "alternatives", "alternativesReason", "rollback"],
+          "allOf": [{"$ref": "#/definitions/optionReadiness"}]
+        }}
+      }}
+    },
+    {
+      "if": {"required": ["focus"]},
+      "then": {"required": ["collection"], "properties": {
+        "recommendations": {"items": {"required": ["benefits"]}}
+      }}
+    },
+    {
+      "if": {"required": ["focus"], "properties": {"focus": {"enum": ["best-practices", "both"]}}},
+      "then": {"required": ["bestPracticeAssessment"]}
+    },
+    {
+      "if": {"required": ["focus"], "properties": {"focus": {"enum": ["optimization", "both"]}}},
+      "then": {"required": ["featureAssessment"]}
+    },
+    {
+      "if": {"required": ["bestPracticeAssessment"], "properties": {"bestPracticeAssessment": {
+        "contains": {"properties": {"state": {"const": "unverified"}}}
+      }}},
+      "then": {"properties": {"coverage": {"properties": {"state": {"enum": ["partial", "blocked"]}}}}}
+    },
+    {
+      "if": {"required": ["bestPracticeAssessment"], "properties": {"bestPracticeAssessment": {
+        "contains": {"properties": {"state": {"const": "finding"}}}
+      }}},
+      "then": {"properties": {"conclusion": {"const": "opportunity"}}}
+    },
     {
       "if": {"required": ["featureAssessment"], "properties": {"featureAssessment": {
         "contains": {"properties": {"state": {"const": "unverified"}}}
@@ -237,6 +352,113 @@
     }
   ],
   "definitions": {
+    "optionScope": {
+      "type": "object", "additionalProperties": false,
+      "required": ["jobIds", "impactBeyondSelection", "reason", "evidenceIds"],
+      "properties": {
+        "jobIds": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/definitions/text"}},
+        "impactBeyondSelection": {"enum": ["none", "known", "unknown"]},
+        "reason": {"$ref": "#/definitions/text"},
+        "evidenceIds": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/definitions/text"}}
+      }
+    },
+    "prerequisite": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "state", "check", "nextAction", "evidenceIds"],
+      "properties": {
+        "id": {"$ref": "#/definitions/text"},
+        "state": {"enum": ["satisfied", "open"]},
+        "check": {"$ref": "#/definitions/text"},
+        "nextAction": {"type": ["string", "null"], "minLength": 1},
+        "evidenceIds": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/definitions/text"}}
+      },
+      "if": {"properties": {"state": {"const": "open"}}},
+      "then": {"properties": {"nextAction": {"$ref": "#/definitions/text"}}},
+      "else": {"properties": {"evidenceIds": {"minItems": 1}}}
+    },
+    "editLocation": {
+      "type": "object", "additionalProperties": false,
+      "required": ["state", "kind", "entityId", "path", "url", "reason", "evidenceIds"],
+      "properties": {
+        "state": {"enum": ["verified", "unresolved"]},
+        "kind": {"enum": ["teamcity-settings", "template", "project-settings", "yaml", "kotlin-dsl", "cloud-profile", "external", "unknown"]},
+        "entityId": {"type": ["string", "null"], "minLength": 1},
+        "path": {"type": ["string", "null"], "minLength": 1},
+        "url": {"type": ["string", "null"], "pattern": "^https?://"},
+        "reason": {"$ref": "#/definitions/text"},
+        "evidenceIds": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/definitions/text"}}
+      },
+      "if": {"properties": {"state": {"const": "verified"}}},
+      "then": {"properties": {
+        "kind": {"not": {"const": "unknown"}}, "entityId": {"$ref": "#/definitions/text"},
+        "path": {"$ref": "#/definitions/text"}, "evidenceIds": {"minItems": 1}
+      }}
+    },
+    "currentValue": {
+      "type": "object", "additionalProperties": false,
+      "required": ["state", "value", "inheritance", "reason", "evidenceIds"],
+      "properties": {
+        "state": {"enum": ["known", "absent", "unknown"]},
+        "inheritance": {"enum": ["local", "inherited", "not-applicable", "unknown"]},
+        "value": {},
+        "reason": {"$ref": "#/definitions/text"},
+        "evidenceIds": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/definitions/text"}}
+      },
+      "allOf": [
+        {"if": {"properties": {"state": {"enum": ["absent", "unknown"]}}},
+         "then": {"properties": {"value": {"type": "null"}}}},
+        {"if": {"properties": {"state": {"enum": ["known", "absent"]}}},
+         "then": {"properties": {"evidenceIds": {"minItems": 1}}}}
+      ]
+    },
+    "proposedValue": {
+      "type": "object", "additionalProperties": false,
+      "required": ["state", "value", "reason"],
+      "properties": {
+        "state": {"enum": ["specified", "unresolved"]}, "value": {},
+        "reason": {"$ref": "#/definitions/text"}
+      },
+      "if": {"properties": {"state": {"const": "unresolved"}}},
+      "then": {"properties": {"value": {"type": "null"}}}
+    },
+    "settingChange": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "setting", "operation", "location", "currentValue", "proposedValue"],
+      "properties": {
+        "id": {"$ref": "#/definitions/text"}, "setting": {"$ref": "#/definitions/text"},
+        "operation": {"enum": ["set", "remove", "procedure"]},
+        "location": {"$ref": "#/definitions/editLocation"},
+        "currentValue": {"$ref": "#/definitions/currentValue"},
+        "proposedValue": {"$ref": "#/definitions/proposedValue"}
+      },
+      "if": {"properties": {"operation": {"const": "remove"}}},
+      "then": {"properties": {"proposedValue": {"properties": {"value": {"type": "null"}}}}}
+    },
+    "rollback": {
+      "type": "object", "additionalProperties": false,
+      "required": ["state", "steps", "reason"],
+      "properties": {
+        "state": {"enum": ["specified", "unresolved"]},
+        "steps": {"type": "array", "items": {"$ref": "#/definitions/text"}},
+        "reason": {"$ref": "#/definitions/text"}
+      },
+      "if": {"properties": {"state": {"const": "specified"}}},
+      "then": {"properties": {"steps": {"minItems": 1}}}
+    },
+    "optionReadiness": {
+      "if": {"properties": {"readiness": {"const": "ready-for-review"}}},
+      "then": {"properties": {
+        "scope": {"properties": {"impactBeyondSelection": {"enum": ["none", "known"]}}},
+        "prerequisites": {"items": {"properties": {"state": {"const": "satisfied"}}}},
+        "changes": {"items": {"properties": {
+          "location": {"properties": {"state": {"const": "verified"}}},
+          "currentValue": {"properties": {"state": {"enum": ["known", "absent"]}, "inheritance": {"not": {"const": "unknown"}}}},
+          "proposedValue": {"properties": {"state": {"const": "specified"}}}
+        }}},
+        "rollback": {"properties": {"state": {"const": "specified"}}}
+      }},
+      "else": {"properties": {"prerequisites": {"contains": {"properties": {"state": {"const": "open"}}}}}}
+    },
     "seconds": {"type": ["number", "null"], "minimum": 0},
     "text": {"type": "string", "minLength": 1},
     "texts": {"type": "array", "minItems": 1, "items": {"$ref": "#/definitions/text"}},

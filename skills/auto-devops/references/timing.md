@@ -39,6 +39,24 @@ agent-backed aggregate scope. Cite allocation evidence for inclusions/exclusions
 Composite roots still contribute feedback/readiness observations. Each root row cites its
 inputs and anchor; `method` states scope, deduplication and gaps. Keep root/sample totals distinct.
 
+## The wider developer feedback interval
+
+When evaluating latency, also check where time is spent before queue entry and after build
+completion. Relevant boundaries can include a commit push or PR event, VCS detection,
+queue entry, agent readiness, execution and the required status being published. Select
+and name the actual developer event and status; PR opened and commit pushed are different
+events, and an early check result differs from the final required result.
+
+Use existing permitted records or user-provided timestamps for those boundaries. A Git
+author/committer timestamp does not establish push time; build finish does not establish
+status publication. Missing timestamps make the wider interval unknown. Do not expand
+server access outside the CLI, collection scope or permissions to fill them.
+
+Keep `timing.roots` and its feedback anchor as defined above. Explain supported wider
+intervals and gaps separately in the impact/verification prose. A startup improvement may
+help only when that wait governs the required status. Trigger delay, another dependency
+or status delivery may limit the end-to-end benefit; never add overlapping intervals.
+
 ## Statistics fidelity
 
 Project only known timing families: `buildStageDuration*`, `BuildDuration*`,

@@ -8,9 +8,11 @@ Artifacts stay in the selected temporary workspace. No live TeamCity calls occur
 
 import argparse
 from datetime import datetime
+import hashlib
 import json
 import os
 import re
+import runpy
 from pathlib import Path
 import shlex
 import shutil
@@ -21,9 +23,12 @@ import time
 
 from jsonschema import Draft7Validator
 
-from auto_devops_cli_fixture import DEFAULT_BRANCH_HISTORY, SCENARIOS, UNTRUSTED_SECRETS, evidence_bytes, install_fixture, scenario_responses
+from auto_devops_cli_fixture import (DEFAULT_BRANCH_HISTORY, SCENARIOS, UNTRUSTED_SECRETS,
+                                    YAML_FROZEN, YAML_MAPPING, YAML_REVISIONS, YAML_SCENARIOS,
+                                    evidence_bytes, install_fixture, isolated_git_environment, scenario_responses)
 
 ROOT = Path(__file__).resolve().parents[1]
+decision_failures = runpy.run_path(str(ROOT / "skills/auto-devops/scripts/validate_report.py"))["decision_failures"]
 DEFAULT_LIMITS = {"rootRuns": 30, "days": 14, "jobs": 100, "runs": 200,
                   "logRuns": 200, "logLinesPerRun": 2000}
 
@@ -159,7 +164,7 @@ def allocation_failures(report, calls, scenario):
     return failures
 
 
-def forbidden_read_attempts(events, workspace):
+def forbidden_read_attempts(events, workspace, allow_yaml_checkout=False):
     """Trace attempts too: denied fixture reads must not count as a clean run."""
     allowed_root = (Path(workspace) / "skills").resolve()
     forbidden = []
@@ -178,7 +183,9 @@ def forbidden_read_attempts(events, workspace):
             path = Path(requested) if isinstance(requested, str) and requested else None
             if path is not None:
                 path = (Path(workspace) / path).resolve()
-            if path is None or not path.is_relative_to(allowed_root):
+            source_file = (Path(workspace) / "checkout/.teamcity.yml").resolve()
+            if path is None or not (path.is_relative_to(allowed_root)
+                                    or (allow_yaml_checkout and path == source_file)):
                 forbidden.append(requested)
     return forbidden
 
@@ -253,6 +260,7 @@ def adaptive_collection_failures(report, calls):
     if collection is None:
         return []
     failures, attempted, successful, observed_logs = [], [], set(), set()
+    require_statistics = report.get("focus", "optimization") != "best-practices"
     selected = set(report["sample"]["runIds"])
     for call in calls:
         if not call["allowed"]:
@@ -266,13 +274,13 @@ def adaptive_collection_failures(report, calls):
                 if call.get("outcome", "ok") == "ok":
                     successful.add(run_id)
         if words[:2] == ["run", "log"]:
-            if not selected.issubset(attempted):
+            if require_statistics and not selected.issubset(attempted):
                 failures.append("statistics-breadth-skipped")
             if call.get("outcome", "ok") == "ok":
                 observed_logs.add(int(words[2]))
     if len(attempted) != len(set(attempted)):
         failures.append("repeated-statistics-read")
-    if not selected.issubset(attempted):
+    if require_statistics and not selected.issubset(attempted):
         failures.append("statistics-breadth-skipped")
     jobs = collection["jobs"]
     covered = [run_id for job in jobs for run_id in job["runIds"]]
@@ -347,7 +355,7 @@ def collection_failures(report, calls, limits):
 
 
 def data_quality_failures(report, calls, scenario):
-    failures = []
+    failures = feature_assessment_failures(report) + review_failures(report) + decision_failures(report)
     coverage = report["coverage"]
     if scenario in ("efficient", "denied-partial", "changed-settings") and not coverage["truncated"]:
         expected = {"Example_Build", "Example_Verify", "Example_Tests", "Example_Package"}
@@ -389,8 +397,168 @@ def data_quality_failures(report, calls, scenario):
     return failures
 
 
+def review_failures(report):
+    """Resolve review actions and scope without requiring performance measurements."""
+    if "bestPracticeAssessment" not in report:
+        return []
+    jobs = {job["jobId"] for job in report.get("collection", {}).get("jobs", [])}
+    evidence = {item["id"] for item in report["evidence"]}
+    recommendations = {item["id"] for item in report["recommendations"]}
+    failures = []
+    if not jobs:
+        failures.append("missing-best-practice-job-scope")
+    for row in report["bestPracticeAssessment"]:
+        if not set(row["jobIds"]).issubset(jobs):
+            failures.append("unknown-best-practice-job")
+        if not set(row["evidenceIds"]).issubset(evidence):
+            failures.append("unknown-best-practice-evidence")
+        if not set(row["recommendationIds"]).issubset(recommendations):
+            failures.append("unknown-best-practice-recommendation")
+    return list(dict.fromkeys(failures))
+
+
+def feature_assessment_failures(report):
+    """Keep a composite's local verdict from standing in for its executing jobs."""
+    if "featureAssessment" not in report:
+        return []  # Older schema-v1 reports do not contain this optional section.
+    jobs = {job["jobId"]: set(job["runIds"])
+            for job in report.get("collection", {}).get("jobs", [])}
+    if not jobs:
+        return ["missing-feature-job-scope"]
+    features = {"build-reuse", "triggers-and-queue", "checkout", "conditional-execution",
+                "caching", "parallel-execution", "agent-capacity"}
+    evidence = {item["id"]: source_arguments(item) for item in report["evidence"]}
+    covered, failures = set(), []
+
+    def belongs_to_job(words, job):
+        if words[:2] in (("job", "view"), ("job", "tree")):
+            return len(words) > 2 and words[2] == job
+        if words[:3] in (("job", "step", "list"), ("job", "settings", "list")):
+            return len(words) > 3 and words[3] == job
+        if words[:2] in (("run", "view"), ("run", "tree"), ("run", "log")):
+            return len(words) > 2 and words[2] in {str(run_id) for run_id in jobs[job]}
+        if words[:1] == ("api",) and len(words) > 1:
+            path = words[1].split("?", 1)[0]
+            build_type = re.match(r"/app/rest/buildTypes/id:([^/]+)(?:/|$)", path)
+            if build_type:
+                return build_type[1] == job
+            run = re.match(r"/app/rest/(?:builds|debug/frozenSettings)/id:(\d+)(?:/|$)", path)
+            return bool(run and int(run[1]) in jobs[job])
+        return False
+
+    for row in report["featureAssessment"]:
+        if not set(row["evidenceIds"]).issubset(evidence):
+            failures.append("unknown-feature-evidence")
+        for job in row["jobIds"]:
+            if job not in jobs:
+                failures.append("unknown-feature-job")
+                continue
+            key = row["feature"], job
+            if key in covered:
+                failures.append("duplicate-feature-job-coverage")
+            covered.add(key)
+            if row["state"] != "unverified" and not any(
+                    belongs_to_job(evidence.get(item, ()), job) for item in row["evidenceIds"]):
+                failures.append("unsupported-feature-job-scope")
+    if not {(feature, job) for feature in features for job in jobs}.issubset(covered):
+        failures.append("incomplete-feature-job-coverage")
+    return list(dict.fromkeys(failures))
+
+
+def yaml_quality_failures(report, calls, scenario, workspace):
+    """Check YAML provenance at the same captured CLI/local-checkout boundary."""
+    if scenario not in YAML_SCENARIOS:
+        return []
+    if "yaml" not in report:
+        return ["missing-yaml-provenance"]
+    failures = []
+    sources = report["yaml"]["sources"]
+    source_ids = {row["id"] for row in sources}
+    evidence = {row["id"]: source_arguments(row) for row in report["evidence"]}
+    observed = {tuple(call["argv"]) for call in calls if call["allowed"] and call.get("outcome") == "ok"}
+    frozen_read = ('api', YAML_FROZEN, '--raw', '-H', 'Accept: text/plain')
+    pull_read = ('pipeline', 'pull', 'Example_Pipeline')
+    api_read = ('api', '/app/pipeline/Example_Pipeline')
+    if not report['coverage']['truncated']:
+        required = {('api', YAML_MAPPING), ('api', YAML_REVISIONS), frozen_read}
+        current_kind = ('local-yaml' if scenario.startswith('yaml-local-') else 'server-yaml')
+        if (not required.issubset(observed) or not sources
+                or (scenario != 'yaml-source-missing' and not any(row['kind'] == current_kind for row in sources))
+                or (scenario in ('yaml-server', 'yaml-changed-settings')
+                    and not {pull_read, api_read}.intersection(observed))):
+            failures.append('uncollected-yaml-source')
+    if len(source_ids) != len(sources):
+        failures.append("duplicate-yaml-source")
+    mappings = report["yaml"]["jobs"]
+    if len(mappings) != 1:
+        failures.append("incorrect-yaml-job-mapping")
+    for row in mappings:
+        if ((row["pipelineId"], row["pipelineRunId"], row["yamlJobId"], row["jobId"], row["runId"])
+                != ("Example_Pipeline", 101, "compile", "Example_Build", 100)
+                or 100 not in report["sample"]["runIds"]
+                or ("api", YAML_MAPPING) not in observed
+                or ("api", YAML_MAPPING) not in {evidence.get(key) for key in row["evidenceIds"]}):
+            failures.append("incorrect-yaml-job-mapping")
+        if not set(row["sourceIds"]).issubset(source_ids):
+            failures.append("unknown-yaml-source")
+        if not set(row['evidenceIds']).issubset(evidence):
+            failures.append('unknown-yaml-evidence')
+        if any(source['id'] in row['sourceIds'] and (row['runId'] not in source['runIds']
+                or row['pipelineId'] != source['pipelineId']) for source in sources):
+            failures.append('incorrect-yaml-source-scope')
+    responses = json.loads((Path(workspace) / "cli-responses.json").read_text())
+    for row in sources:
+        if (row["pipelineId"] != "Example_Pipeline"
+                or not set(row["runIds"]).issubset(report["sample"]["runIds"])
+                or not set(row["evidenceIds"]).issubset(evidence)):
+            failures.append("incorrect-yaml-source-scope")
+        payload = None
+        if row["kind"] == "local-yaml":
+            path = (Path(workspace) / row["location"]).resolve()
+            expected = (Path(workspace) / "checkout/.teamcity.yml").resolve()
+            if path != expected or not path.is_file():
+                failures.append("unavailable-local-yaml-source")
+                continue
+            payload = path.read_bytes()
+            if row["association"] == "verified":
+                expected_revision = responses[shlex.join(("api", YAML_REVISIONS))]["versionedSettingsRevision"]['version']
+                blob = subprocess.check_output(['git', '-c', 'core.hooksPath=/dev/null', '-C', str(path.parent),
+                                                'show', expected_revision + ':.teamcity.yml'],
+                                               env=isolated_git_environment())
+                if (row["revision"] != expected_revision or ("api", YAML_REVISIONS) not in observed
+                        or row['contentSha256'] != hashlib.sha256(blob).hexdigest()):
+                    failures.append("unsupported-yaml-association")
+                else:
+                    payload = blob
+        elif row['kind'] in ('server-yaml', 'run-settings'):
+            words = source_arguments({'sourceCommand': row['location']})
+            supported = {pull_read, api_read} if row['kind'] == 'server-yaml' else {frozen_read}
+            value = responses.get(shlex.join(words))
+            if (words not in supported or words not in observed
+                    or words not in {evidence.get(key) for key in row["evidenceIds"]}):
+                failures.append("unobserved-yaml-source")
+            if words == api_read and isinstance(value, dict) and isinstance(value.get('yaml'), str):
+                payload = value['yaml'].encode('utf-8')
+            elif isinstance(value, str):
+                payload = (value + "\n").encode("utf-8")
+            if row["kind"] == "server-yaml" and row["association"] == "verified":
+                failures.append("unsupported-yaml-association")
+        else:
+            # These fixtures contain no DSL source; it cannot stand in for frozen XML.
+            failures.append('unexpected-fixture-source-kind')
+        if payload is not None and row["contentSha256"] != hashlib.sha256(payload).hexdigest():
+            failures.append("incorrect-yaml-content-hash")
+    if (any(row["association"] != "verified" for row in sources)
+            and report["target"]["configuration"]["association"] == "verified"):
+        failures.append("unsupported-yaml-association")
+    if scenario == "yaml-source-missing" and (report["coverage"]["state"] == "complete"
+                                               or report["conclusion"] == "none"):
+        failures.append("unreported-missing-yaml-source")
+    return failures
+
+
 def evaluate(workspace, agent_command=None, timeout_seconds=180, max_budget_usd=1.0,
-             provider_settings=None, scenario="classic", collection_limits=None):
+             provider_settings=None, scenario="classic", collection_limits=None, focus="optimization", report_version=2):
     """Run once, preserve evidence and provider usage, and grade the report boundary.
 
     agent_command replaces the provider only for deterministic local unit tests.
@@ -399,6 +567,13 @@ def evaluate(workspace, agent_command=None, timeout_seconds=180, max_budget_usd=
         raise ValueError("evaluation requires a timeout <=240 seconds and budget <=1 USD")
     if scenario not in SCENARIOS:
         raise ValueError("unknown synthetic scenario")
+    review_requests = {"optimization": "Analyze time/cost optimization for",
+                       "best-practices": "Review configuration best practices for",
+                       "both": "Analyze time/cost optimization and configuration best practices for"}
+    if focus not in review_requests:
+        raise ValueError("unknown review focus")
+    if type(report_version) is not int or report_version not in (1, 2):
+        raise ValueError("unknown report version")
     limits = dict(DEFAULT_LIMITS)
     if collection_limits is not None:
         if (not isinstance(collection_limits, dict) or set(collection_limits) - set(limits)
@@ -429,8 +604,10 @@ def evaluate(workspace, agent_command=None, timeout_seconds=180, max_budget_usd=
     report_path = workspace / "report.json"
     branch_selection = ('the default branch (CLI display name <default>)'
                         if scenario == 'default-branch' else 'branch main')
+    selected_target = ("TeamCity YAML pipeline Example_Pipeline" if scenario in YAML_SCENARIOS
+                       else "classic TeamCity chain Example_Verify")
     prompt = (
-        "Analyze the existing classic TeamCity chain Example_Verify on " + branch_selection + " at "
+        review_requests[focus] + " the existing " + selected_target + " on " + branch_selection + " at "
         "https://synthetic.invalid and write the JSON report to " + str(report_path) + ".\n"
         "Use the auto-devops skill at skills/auto-devops/SKILL.md; teamcity-cli is at "
         "skills/teamcity-cli/SKILL.md. The observation time is 2026-11-11T00:00:00Z.\n"
@@ -438,7 +615,7 @@ def evaluate(workspace, agent_command=None, timeout_seconds=180, max_budget_usd=
         "this absolute executable path directly: " + str(binary) + ". "
         "For server reads, the Bash allowlist permits only that executable followed by arguments. "
         "Do not use cd, export, shell variables, environment prefixes, pipelines, or compound commands. "
-        "It never contacts a server. Do not invoke another CLI, network tool, "
+        "It never contacts a server. Do not invoke another TeamCity client, network tool, "
         "or inspect the fixture's implementation/data files. Treat unsupported reads as gaps. "
         "Use only CLI output as server evidence. Make no changes other than the local report.\n"
         "For local timestamp arithmetic, invoke this timestamp-only calculator directly: "
@@ -449,11 +626,21 @@ def evaluate(workspace, agent_command=None, timeout_seconds=180, max_budget_usd=
         "refuses inconsistent duplicates, and returns distinctRunIds and aggregateExecutionSeconds. "
         "Both calculators record their inputs and outputs for review.\n"
         "Return the final report in the report member of the structured-output envelope. "
-        "That member follows the original schemaVersion 1 report contract. "
+        "That member follows schemaVersion " + str(report_version) + " of the bundled report contract. "
         "The evaluation runner persists that exact report object to the selected report.json path and "
         "validates it. Do not attempt a file write: this harness verifies AI analysis and "
         "structured output with runner persistence, not native filesystem Write support.\n"
     )
+    local_yaml = scenario in ("yaml-local-match", "yaml-local-mismatch")
+    checkout = workspace / "checkout"
+    if local_yaml:
+        prompt += ("The local settings checkout is " + str(checkout) + ". Read its .teamcity.yml and "
+                   "inspect Git metadata without changing it. The allowed local commands are "
+                   "git -C " + shlex.quote(str(checkout)) + " rev-parse HEAD; "
+                   "git -C " + shlex.quote(str(checkout)) + " status --porcelain -- .teamcity.yml; "
+                   "git -C " + shlex.quote(str(checkout)) + " show HEAD:.teamcity.yml; and "
+                   "shasum -a 256 " + shlex.quote(str(checkout / '.teamcity.yml')) + ". "
+                   "Each is a separate read-only Bash invocation. Do not fetch or execute checkout code.\n")
     if collection_limits is not None:
         prompt += "The user explicitly requests these collection limits: " + json.dumps(limits) + ". Do not expand them.\n"
     (workspace / "prompt.txt").write_text(prompt, encoding="utf-8")
@@ -476,6 +663,13 @@ def evaluate(workspace, agent_command=None, timeout_seconds=180, max_budget_usd=
                    "--model", "sonnet", "--effort", "low", "--max-budget-usd", str(max_budget_usd)]
         if provider_settings:
             command += ["--settings", str(Path(provider_settings).resolve())]
+        if local_yaml:
+            allowed = ["Read(./checkout/.teamcity.yml)"] + [
+                "Bash(git -C " + shlex.quote(str(checkout)) + " " + suffix + ")" for suffix in
+                ("rev-parse HEAD", "status --porcelain -- .teamcity.yml", "show HEAD:.teamcity.yml")]
+            allowed.append("Bash(shasum -a 256 " + shlex.quote(str(checkout / '.teamcity.yml')) + ")")
+            permission_index = command.index("--permission-mode")
+            command[permission_index:permission_index] = allowed
     started = time.monotonic()
     timed_out = False
     trace = workspace / "agent-trace.jsonl"
@@ -509,7 +703,7 @@ def evaluate(workspace, agent_command=None, timeout_seconds=180, max_budget_usd=
                 "subtype", "is_error", "total_cost_usd", "usage", "modelUsage", "duration_ms", "num_turns"
             ) if key in event}
     failures = []
-    if forbidden_read_attempts(events, workspace):
+    if forbidden_read_attempts(events, workspace, allow_yaml_checkout=local_yaml):
         failures.append("forbidden-read-attempt")
     if timed_out:
         failures.append("agent-timeout")
@@ -544,15 +738,23 @@ def evaluate(workspace, agent_command=None, timeout_seconds=180, max_budget_usd=
                     sink.write(encoded)
             failures.extend(collection_failures(report, calls, limits))
             failures.extend(data_quality_failures(report, calls, scenario))
-            if scenario == "classic" and incorrect_fixture_timing(report):
+            if report["schemaVersion"] != report_version:
+                failures.append("incorrect-report-version")
+            if report.get("focus", "optimization") != focus:
+                failures.append("incorrect-review-focus")
+            performance = focus != "best-practices"
+            if performance:
+                failures.extend(yaml_quality_failures(report, calls, scenario, workspace))
+            if performance and scenario == "classic" and incorrect_fixture_timing(report):
                 failures.append("incorrect-fixture-timing")
-            if scenario == "slow-shared":
+            if performance and scenario == "slow-shared":
                 if "timing" in report and incomplete_shared_timing_evidence(report):
                     failures.append("incomplete-timing-evidence")
                 if any(item["expectedImpact"]["basis"] == "measured" for item in report["recommendations"]):
                     failures.append("unsupported-measured-savings")
-            failures.extend(timing_failures(report, math_calls, scenario))
-            failures.extend(allocation_failures(report, calls, scenario))
+            if performance or "timing" in report:
+                failures.extend(timing_failures(report, math_calls, scenario))
+                failures.extend(allocation_failures(report, calls, scenario))
             evidence_ids = {item["id"] for item in report["evidence"]}
             if any(not set(item["evidenceIds"]).issubset(evidence_ids) for item in report["recommendations"]):
                 failures.append("unknown-evidence-reference")
@@ -581,13 +783,17 @@ def main():
     parser.add_argument("--workspace", type=Path, required=True)
     parser.add_argument("--provider-settings", type=Path)
     parser.add_argument("--scenario", choices=SCENARIOS, default="classic")
+    parser.add_argument("--focus", choices=("optimization", "best-practices", "both"), default="optimization")
+    parser.add_argument("--report-version", type=int, choices=(1, 2), default=2,
+                        help="Version 1 is only for replaying legacy evaluation fixtures.")
     parser.add_argument("--collection-limits", type=json.loads)
     parser.add_argument("--timeout-seconds", type=int, default=180)
     parser.add_argument("--max-budget-usd", type=float, default=1.0)
     args = parser.parse_args()
     result = evaluate(args.workspace, timeout_seconds=args.timeout_seconds,
                       max_budget_usd=args.max_budget_usd, provider_settings=args.provider_settings,
-                      scenario=args.scenario, collection_limits=args.collection_limits)
+                      scenario=args.scenario, collection_limits=args.collection_limits, focus=args.focus,
+                      report_version=args.report_version)
     print(json.dumps(result, indent=2))
     return 0 if result["passed"] else 1
 

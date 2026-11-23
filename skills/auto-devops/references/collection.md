@@ -1,4 +1,9 @@
-# Classic-chain collection
+# Chain and pipeline collection
+
+This is the optimization/both collection route. For a settings-only review, use
+[settings-collection.md](settings-collection.md) and load statistics/timing details here
+only when the requested question requires them. The same read-only and collection limits
+apply; absent unrequested performance data is not itself a settings-review gap.
 
 CLI 1.6.3 is the researched baseline. Check `teamcity --version` and runtime command
 support; there is no universal server-version guarantee. These reads use existing auth
@@ -35,9 +40,10 @@ allocation: `composite: true` means orchestration; an agent descriptor may have 
 Absent allocation evidence stays unknown. Run views do not guarantee VCS/settings revisions;
 record unknowns with reasons, never infer them from today's checkout.
 Zero-step classic composites are normal when selected children are covered. For executing
-jobs, empty classic steps do not prove no work. Generated/unsupported current configuration is
-unavailable evidence: record a gap, inspect historical statistics and logs where needed,
-and do not invent current source or perform YAML analysis in this slice.
+jobs, empty classic steps do not prove no work. For generated jobs, use
+[yaml.md](yaml.md) to read pipeline metadata, source and historical settings where supported.
+Record gaps for unavailable configuration; historical steps can support analysis even when
+current source is missing. Do not invent source or treat generated-job defaults as effective settings.
 
 `job tree` may silently omit inaccessible dependencies. Its success alone never proves
 coverage complete. Record graph uncertainty when reads cannot independently establish it.
@@ -56,6 +62,9 @@ an enabled feature is not proof that it saves time or cost.
 
 Denied/expired/unsupported reads are gaps. Continue useful reads within budget and existing
 authorization, without repeated retries or permission expansion; other observations remain valid.
+Use serial reads by default. If the server reports throttling or a parallel-request limit,
+stop submitting new requests and record the affected reads as gaps. A local timeout does not
+prove that a server request ended; do not replace timed-out calls with a burst of new ones.
 
 ## Adaptive evidence budget
 
@@ -113,6 +122,13 @@ preserves timestamps that `--raw` strips; never invent them from text. `--tail` 
 message envelopes, can return an extra envelope, and does not cap multiline text. Parse
 locally before exposure: count multiline text across retained excerpts for each run, apply
 the byte budget above, and report truncation and retained scope. Consult CLI help for tests.
+
+A tail can omit the checkout/setup phase identified by statistics. When needed, check
+runtime support for `teamcity run log RUN_ID --json` without `--tail`, capture it locally,
+and select the relevant phase before exposure. This can return `{run_id,log}` with full
+text rather than timestamped messages. Treat embedded time labels as text; use statistics
+or verified timestamp evidence for duration claims. Full download size and model exposure
+are separate. The same byte budget and shared 2,000 retained-lines/run cap still apply.
 
 Follow [timing.md](timing.md) for deterministic timestamp calculations, shared-run handling,
 queue attribution, and ranking feedback/execution opportunities.

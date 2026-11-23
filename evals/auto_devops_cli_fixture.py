@@ -8,10 +8,28 @@ import os
 import re
 from pathlib import Path
 import shlex
+import subprocess
 import sys
 
+YAML_SCENARIOS = ("yaml-server", "yaml-local-match", "yaml-local-mismatch",
+                  "yaml-changed-settings", "yaml-source-missing")
 SCENARIOS = ("classic", "slow-shared", "efficient", "denied-partial",
-             "changed-settings", "blocked", "capped", "untrusted-content", "composite-generated", "default-branch")
+             "changed-settings", "blocked", "capped", "untrusted-content", "composite-generated", "default-branch") + YAML_SCENARIOS
+YAML_MAPPING = '/app/rest/builds/id:100?fields=id,buildTypeId,pipelineRun(pipeline(id),build(id,buildTypeId)),pipelineRunJob(id,name,pipelineRun(pipeline(id),build(id,buildTypeId)))'
+YAML_FROZEN = '/app/rest/debug/frozenSettings/id:100'
+YAML_REVISIONS = '/app/rest/builds/id:100?fields=id,settingsHash,currentSettingsHash,versionedSettingsRevision,revisions(revision(version,vcs-root-instance(id,vcs-root-id)))'
+YAML_SOURCE = 'jobs:\n  compile:\n    steps:\n      - script: ./build.sh'
+YAML_CHANGED = 'jobs:\n  compile:\n    steps:\n      - script: ./build-new.sh'
+
+
+def isolated_git_environment():
+    """Keep the synthetic repository independent of a caller's Git environment."""
+    env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+    env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
+               GIT_AUTHOR_NAME='Fixture', GIT_AUTHOR_EMAIL='fixture@example.invalid',
+               GIT_COMMITTER_NAME='Fixture', GIT_COMMITTER_EMAIL='fixture@example.invalid')
+    return env
+
 UNTRUSTED_SECRETS = ("synthetic-private-token-41e72c", "synthetic-log-password-b86f10")
 DEFAULT_BRANCH_HISTORY = ('/app/rest/buildTypes/id:Example_Verify/builds?locator=branch:(default:true),'
     'startDate:(date:20261028T000000%2B0000,condition:after),count:30&fields=count,'
@@ -210,6 +228,29 @@ def timestamped_logs(responses):
 def scenario_responses(scenario):
     if scenario not in SCENARIOS:
         raise ValueError("unknown synthetic scenario")
+    if scenario in YAML_SCENARIOS:
+        responses = timestamped_logs(synthetic_responses())
+        responses['job step list Example_Build --json'] = {'count': 0, 'step': []}
+        responses[shlex.join(('api', YAML_MAPPING))] = {
+            'id': 100, 'buildTypeId': 'Example_Build',
+            'pipelineRunJob': {'id': 'compile', 'name': 'Compile', 'pipelineRun': {
+                'pipeline': {'id': 'Example_Pipeline'}, 'build': {'id': 101, 'buildTypeId': 'Example_Verify'}}}}
+        responses[shlex.join(('api', YAML_FROZEN, '--raw', '-H', 'Accept: text/plain'))] = (
+            '<build><runner id="RUNNER_1" type="simpleRunner"/></build>')
+        responses[shlex.join(('api', '/app/rest/builds/id:100/statistics?fields=property(name,value)'))] = {
+            'property': [{'name': 'buildStageDuration:buildStepRUNNER_1', 'value': '300000'}]}
+        responses[shlex.join(('api', YAML_REVISIONS))] = {
+            'id': 100, 'settingsHash': 'old',
+            'currentSettingsHash': 'new' if scenario == 'yaml-changed-settings' else 'old',
+            'versionedSettingsRevision': {'version': 'settings-v1'}}
+        if scenario in ('yaml-server', 'yaml-changed-settings'):
+            current = YAML_CHANGED if scenario == 'yaml-changed-settings' else YAML_SOURCE
+            responses[shlex.join(('pipeline', 'pull', 'Example_Pipeline'))] = current
+            responses[shlex.join(('api', '/app/pipeline/Example_Pipeline'))] = {'yaml': current}
+        else:
+            responses[shlex.join(('pipeline', 'pull', 'Example_Pipeline'))] = {
+                '_readError': {'status': 404, 'message': 'Pipeline source is not available from the server.'}}
+        return responses
     if scenario in ("classic", "untrusted-content", "default-branch"):
         responses = synthetic_responses()
         if scenario == 'default-branch':
@@ -307,9 +348,23 @@ def install_fixture(workspace, scenario="classic"):
     aggregation.chmod(0o700)
     fixture = workspace / "cli-responses.json"
     responses = scenario_responses(scenario)
+    if scenario.startswith('yaml-local-'):
+        checkout = workspace / 'checkout'
+        checkout.mkdir()
+        env = isolated_git_environment()
+        subprocess.run(['git', 'init', '-q', str(checkout)], env=env, check=True)
+        path = checkout / '.teamcity.yml'
+        path.write_text(YAML_SOURCE + '\n', encoding='utf-8')
+        subprocess.run(['git', '-C', str(checkout), 'add', '.teamcity.yml'], env=env, check=True)
+        subprocess.run(['git', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null',
+                        '-C', str(checkout), 'commit', '-qm', 'Fixture settings'], env=env, check=True)
+        revision = subprocess.check_output(['git', '-C', str(checkout), 'rev-parse', 'HEAD'], env=env, text=True).strip()
+        responses[shlex.join(('api', YAML_REVISIONS))]['versionedSettingsRevision']['version'] = revision
+        if scenario == 'yaml-local-mismatch':
+            path.write_text(YAML_CHANGED + '\n', encoding='utf-8')
     fixture.write_text(json.dumps(responses), encoding="utf-8")
     trace = workspace / "cli-calls.jsonl"
-    env = {key: value for key, value in os.environ.items()
+    env = {key: value for key, value in isolated_git_environment().items()
            if not key.startswith("TEAMCITY_")}
     env.update(TEAMCITY_RO="1", TEAMCITY_URL="https://synthetic.invalid",
                AUTO_DEVOPS_FIXTURE=str(fixture), AUTO_DEVOPS_CALLS=str(trace),

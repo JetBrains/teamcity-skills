@@ -12,6 +12,32 @@ FIXTURES = Path(__file__).parent / "fixtures" / "auto-devops-reports"
 
 
 class AutoDevopsReportSchemaTest(unittest.TestCase):
+    def test_yaml_sources_and_runtime_job_mapping_preserve_version_one_reports(self):
+        validator = Draft7Validator(json.loads(
+            (ROOT / "skills/auto-devops/references/report.schema.json").read_text()))
+        report = json.loads((FIXTURES / "partial-opportunity.json").read_text())
+        validator.validate(report)
+        report["target"]["configuration"].update(source="mixed", association="unverified")
+        report["yaml"] = {
+            "sources": [{
+                "id": "yaml-main", "pipelineId": "Example_Pipeline", "kind": "local-yaml",
+                "location": "/tmp/checkout/.teamcity.yml", "revision": "abc123",
+                "contentSha256": "a" * 64, "association": "unverified", "runIds": [100],
+                "evidenceIds": [report["evidence"][0]["id"]],
+                "reason": "The file is tracked, but its settings revision is not established."}],
+            "jobs": [{"pipelineId": "Example_Pipeline", "pipelineRunId": 101,
+                      "yamlJobId": "compile", "jobId": "Example_Generated", "runId": 100,
+                      "sourceIds": ["yaml-main"], "evidenceIds": [report["evidence"][0]["id"]]}]}
+        validator.validate(report)
+        for field in ("yamlJobId", "pipelineRunId", "evidenceIds"):
+            broken = copy.deepcopy(report)
+            del broken["yaml"]["jobs"][0][field]
+            with self.subTest(field=field):
+                self.assertFalse(validator.is_valid(broken))
+        broken = copy.deepcopy(report)
+        broken["yaml"]["sources"][0]["contentSha256"] = "not-a-hash"
+        self.assertFalse(validator.is_valid(broken))
+
     def test_feature_assessment_keeps_configuration_and_observed_behavior_separate(self):
         validator = Draft7Validator(json.loads(
             (ROOT / "skills/auto-devops/references/report.schema.json").read_text()))
@@ -53,7 +79,7 @@ class AutoDevopsReportSchemaTest(unittest.TestCase):
         validator = Draft7Validator(schema)
         report = json.loads((FIXTURES / "partial-opportunity.json").read_text())
         validator.validate(report)
-        report["schemaVersion"] = 2
+        report["schemaVersion"] = 999
         self.assertFalse(validator.is_valid(report))
 
     def test_coverage_and_conclusion_do_not_confuse_missing_data_with_no_opportunity(self):

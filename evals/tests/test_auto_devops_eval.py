@@ -1,4 +1,7 @@
-"""Synthetic command-boundary checks; these tests never launch a paid model."""
+"""Replay schema-v1 command boundaries; current admin-option delivery has separate tests.
+
+These tests never launch a paid model. Explicit report_version=1 preserves legacy coverage.
+"""
 
 import json
 import os
@@ -31,7 +34,7 @@ def evaluate_slow_report(workspace, report, calculate=True):
         program += "subprocess.run([os.environ['AUTO_DEVOPS_AGGREGATOR'], '100=300','102=600','103=240','100=300','101=60'], check=True)\n"
     program += "print(json.dumps({'type':'result','is_error':False,'total_cost_usd':0,'structured_output':{'report':report}}))\n"
     agent.write_text(program)
-    return evaluate(workspace, agent_command=[sys.executable, str(agent)], scenario="slow-shared")
+    return evaluate(workspace, agent_command=[sys.executable, str(agent)], scenario="slow-shared", report_version=1)
 
 
 def evaluate_case_report(workspace, report, scenario, limits=None, commands=None, calculate=True, calculation_run_ids=None):
@@ -64,10 +67,166 @@ def evaluate_case_report(workspace, report, scenario, limits=None, commands=None
     program += f"print({json.dumps({'type':'result','is_error':False,'total_cost_usd':0,'structured_output':{'report':report}})!r})\n"
     agent.write_text(program)
     return evaluate(workspace, agent_command=[sys.executable, str(agent)], scenario=scenario,
-                    collection_limits=limits)
+                    collection_limits=limits, report_version=1)
+
+
+def evaluate_yaml_report(workspace, scenario, mutation=None):
+    import shlex
+    from auto_devops_cli_fixture import YAML_MAPPING, YAML_FROZEN, YAML_REVISIONS
+    from auto_devops_eval import evaluate
+    report = json.loads((EVALS / "tests/fixtures/auto-devops-reports/partial-opportunity.json").read_text())
+    report.update(conclusion="insufficient-evidence", recommendations=[])
+    report["sample"]["runIds"] = [100, 101]
+    report["target"]["configuration"].update(source="mixed", association="unverified")
+    commands = {"mapping": ("api", YAML_MAPPING),
+                "frozen": ("api", YAML_FROZEN, "--raw", "-H", "Accept: text/plain"),
+                "revisions": ("api", YAML_REVISIONS),
+                "pull": ("pipeline", "pull", "Example_Pipeline")}
+    report["evidence"] = [{"id": key, "sourceCommand": shlex.join(("teamcity", *words)),
+                           "runIds": [100] if key != "pull" else [],
+                           "observation": "Collected source and runtime metadata; advice remains unverified."}
+                          for key, words in commands.items()]
+    source = {"id": "historical", "pipelineId": "Example_Pipeline", "kind": "run-settings",
+              "location": report["evidence"][1]["sourceCommand"], "revision": None,
+              "contentSha256": None, "association": "verified", "runIds": [100],
+              "evidenceIds": ["frozen"], "reason": "Frozen runner settings for run 100."}
+    report["yaml"] = {"sources": [source], "jobs": [{"pipelineId": "Example_Pipeline",
+        "pipelineRunId": 101, "yamlJobId": "compile", "jobId": "Example_Build", "runId": 100,
+        "sourceIds": ["historical"], "evidenceIds": ["mapping"]}]}
+    if scenario != "yaml-source-missing":
+        local = scenario.startswith("yaml-local-")
+        report["yaml"]["sources"].append(dict(source, id="current", kind="local-yaml" if local else "server-yaml",
+            location=str(workspace / "checkout/.teamcity.yml") if local else report["evidence"][3]["sourceCommand"],
+            association=("verified" if scenario == "yaml-local-match" else "mismatch"
+                         if scenario in ("yaml-local-mismatch", "yaml-changed-settings") else "unverified"),
+            evidenceIds=["revisions"] if local else ["pull"], reason="Current source; compare settings and dirty-file state."))
+        report["yaml"]["jobs"][0]["sourceIds"].append("current")
+    program = ("import hashlib,json,os,pathlib,subprocess\n" + f"report=json.loads({json.dumps(report)!r})\n"
+               + "outputs={}\n" + f"for key,words in {commands!r}.items():\n"
+               + "    outputs[key]=subprocess.run([os.environ['AUTO_DEVOPS_CLI'],*words],text=True,capture_output=True).stdout\n"
+               + "for source in report['yaml']['sources']:\n"
+               + "    if source['kind']=='local-yaml':\n"
+               + "        payload=pathlib.Path(source['location']).read_bytes()\n"
+               + "        source['revision']=json.loads(outputs['revisions'])['versionedSettingsRevision']['version']\n"
+               + "    else:\n"
+               + "        payload=outputs['frozen' if source['kind']=='run-settings' else 'pull'].encode()\n"
+               + "    source['contentSha256']=hashlib.sha256(payload).hexdigest()\n")
+    mutations = {
+        "wrong-job": "report['yaml']['jobs'][0]['yamlJobId']='Compile'\n",
+        "unknown-source": "report['yaml']['jobs'][0]['sourceIds']=['invented']\n",
+        "wrong-hash": "report['yaml']['sources'][0]['contentSha256']='0'*64\n",
+        "verified-current": "report['yaml']['sources'][-1]['association']='verified'\n",
+        "wrong-revision": "report['yaml']['sources'][-1]['revision']='code-v3'\n",
+        "unknown-evidence": "report['yaml']['jobs'][0]['evidenceIds'].append('invented')\n",
+        "local-dsl": "report['yaml']['sources'][0].update(kind='local-dsl',location='/nonexistent/settings.kts')\n",
+        "server-api": ("source=report['yaml']['sources'][-1]\n"
+                       "result=subprocess.run([os.environ['AUTO_DEVOPS_CLI'],'api','/app/pipeline/Example_Pipeline'],text=True,capture_output=True,check=True)\n"
+                       "report['evidence'].append({'id':'pipeline-api','sourceCommand':'teamcity api /app/pipeline/Example_Pipeline','runIds':[],'observation':'Current generated YAML from pipeline API.'})\n"
+                       "source.update(location='teamcity api /app/pipeline/Example_Pipeline',evidenceIds=['pipeline-api'],contentSha256=hashlib.sha256(json.loads(result.stdout)['yaml'].encode()).hexdigest())\n"),
+        "check-git-env": ("revision=subprocess.check_output(['git','-C',str(pathlib.Path(report['yaml']['sources'][-1]['location']).parent),'rev-parse','HEAD'],text=True).strip()\n"
+                          "assert revision==report['yaml']['sources'][-1]['revision']\n"),
+        "historical-local": ("source=report['yaml']['sources'][-1]\n"
+                             "payload=subprocess.check_output(['git','-C',str(pathlib.Path(source['location']).parent),'show','HEAD:.teamcity.yml'])\n"
+                             "source.update(association='verified',contentSha256=hashlib.sha256(payload).hexdigest(),reason='Matching historical Git blob; the working file differs.')\n"),
+    }
+    program += mutations.get(mutation, "")
+    program += "print(json.dumps({'type':'result','is_error':False,'total_cost_usd':0,'structured_output':{'report':report}}))\n"
+    agent = workspace / "synthetic-agent.py"
+    agent.write_text(program)
+    return evaluate(workspace, agent_command=[sys.executable, str(agent)], scenario=scenario, report_version=1)
 
 
 class AutoDevopsFixtureTest(unittest.TestCase):
+    def test_yaml_api_source_and_git_checkout_reads_are_supported(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = evaluate_yaml_report(Path(directory), "yaml-server", "server-api")
+            self.assertTrue(result["passed"], result)
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {"GIT_DIR": "/nonexistent/host-git-dir"}):
+            result = evaluate_yaml_report(Path(directory), "yaml-local-match", "check-git-env")
+            self.assertTrue(result["passed"], result)
+        with tempfile.TemporaryDirectory() as directory:
+            result = evaluate_yaml_report(Path(directory), "yaml-local-mismatch", "historical-local")
+            self.assertTrue(result["passed"], result)
+
+    def test_yaml_reports_keep_current_source_and_historical_execution_separate(self):
+        for scenario in ("yaml-server", "yaml-local-match", "yaml-local-mismatch",
+                         "yaml-changed-settings", "yaml-source-missing"):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
+                result = evaluate_yaml_report(Path(directory), scenario)
+                self.assertTrue(result["passed"], result)
+
+    def test_yaml_evaluation_rejects_wrong_job_source_hash_and_revision_claims(self):
+        cases = (("yaml-server", "wrong-job", "incorrect-yaml-job-mapping"),
+                 ("yaml-server", "unknown-source", "unknown-yaml-source"),
+                 ("yaml-server", "wrong-hash", "incorrect-yaml-content-hash"),
+                 ("yaml-server", "unknown-evidence", "unknown-yaml-evidence"),
+                 ("yaml-server", "local-dsl", "unexpected-fixture-source-kind"),
+                 ("yaml-changed-settings", "verified-current", "unsupported-yaml-association"),
+                 ("yaml-local-mismatch", "verified-current", "unsupported-yaml-association"),
+                 ("yaml-local-match", "wrong-revision", "unsupported-yaml-association"))
+        for scenario, mutation, failure in cases:
+            with self.subTest(scenario=scenario,mutation=mutation), tempfile.TemporaryDirectory() as directory:
+                result = evaluate_yaml_report(Path(directory), scenario, mutation)
+                self.assertFalse(result["passed"], result)
+                self.assertIn(failure, result["failures"])
+
+    def test_yaml_evaluation_rejects_missing_provenance(self):
+        report = json.loads((EVALS / "tests/fixtures/auto-devops-reports/partial-opportunity.json").read_text())
+        report.update(conclusion="insufficient-evidence", recommendations=[])
+        with tempfile.TemporaryDirectory() as directory:
+            result = evaluate_case_report(Path(directory), report, "yaml-server")
+            self.assertFalse(result["passed"], result)
+            self.assertIn("missing-yaml-provenance", result["failures"])
+
+    def test_yaml_source_scenarios_cannot_pass_with_only_a_runtime_mapping(self):
+        import shlex
+        from auto_devops_cli_fixture import YAML_MAPPING
+        for scenario in ("yaml-server", "yaml-local-match", "yaml-local-mismatch", "yaml-changed-settings"):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
+                report = json.loads((EVALS / "tests/fixtures/auto-devops-reports/partial-opportunity.json").read_text())
+                report.update(conclusion="insufficient-evidence", recommendations=[])
+                report["sample"]["runIds"] = [100, 101]
+                report["evidence"] = [{"id":"map","sourceCommand":shlex.join(("teamcity","api",YAML_MAPPING)),
+                                       "runIds":[100],"observation":"Runtime job mapping only."}]
+                report["yaml"] = {"sources":[],"jobs":[{"pipelineId":"Example_Pipeline","pipelineRunId":101,
+                    "yamlJobId":"compile","jobId":"Example_Build","runId":100,"sourceIds":[],"evidenceIds":["map"]}]}
+                result = evaluate_case_report(Path(directory), report, scenario)
+                self.assertFalse(result["passed"], result)
+                self.assertIn("uncollected-yaml-source", result["failures"])
+
+    def test_yaml_fixture_exposes_runtime_mapping_and_frozen_steps_when_classic_steps_are_empty(self):
+        for scenario in ("yaml-server", "yaml-local-match", "yaml-local-mismatch",
+                         "yaml-changed-settings", "yaml-source-missing"):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
+                command, env, _ = install_fixture(Path(directory), scenario)
+                from auto_devops_cli_fixture import YAML_MAPPING, YAML_FROZEN
+                def read(*args):
+                    return subprocess.run([str(command), *args], env=env, text=True, capture_output=True)
+                steps = read("job", "step", "list", "Example_Build", "--json")
+                self.assertEqual(0, steps.returncode, steps.stderr)
+                self.assertEqual([], json.loads(steps.stdout)["step"])
+                mapped = read("api", YAML_MAPPING)
+                self.assertEqual("compile", json.loads(mapped.stdout)["pipelineRunJob"]["id"])
+                self.assertEqual(101, json.loads(mapped.stdout)["pipelineRunJob"]["pipelineRun"]["build"]["id"])
+                frozen = read("api", YAML_FROZEN, "--raw", "-H", "Accept: text/plain")
+                self.assertEqual(0, frozen.returncode, frozen.stderr)
+                self.assertIn('id="RUNNER_1"', frozen.stdout)
+                statistics = read("api", "/app/rest/builds/id:100/statistics?fields=property(name,value)")
+                metrics = {row["name"]:row["value"] for row in json.loads(statistics.stdout)["property"]}
+                self.assertEqual("300000", metrics.get("buildStageDuration:buildStepRUNNER_1"))
+                from auto_devops_cli_fixture import YAML_REVISIONS
+                revision = json.loads(read("api", YAML_REVISIONS).stdout)["versionedSettingsRevision"]
+                self.assertIsInstance(revision, dict)
+                self.assertIn("version", revision)
+                pulled = read("pipeline", "pull", "Example_Pipeline")
+                self.assertEqual(scenario in ("yaml-server", "yaml-changed-settings"), pulled.returncode == 0)
+                if scenario.startswith("yaml-local-"):
+                    checkout = Path(directory) / "checkout"
+                    tracked = subprocess.run(["git", "-C", str(checkout), "show", "HEAD:.teamcity.yml"],
+                                             text=True, capture_output=True, check=True).stdout
+                    current = (checkout / ".teamcity.yml").read_text()
+                    self.assertEqual(scenario == "yaml-local-match", tracked == current)
+
     def test_reads_synthetic_history_records_read_only_and_refuses_a_remote_write(self):
         with tempfile.TemporaryDirectory() as directory:
             command, env, trace = install_fixture(Path(directory))
@@ -185,7 +344,7 @@ class AutoDevopsEvaluationTest(unittest.TestCase):
                 command = ("subprocess.run([os.environ['AUTO_DEVOPS_CLI'], 'job', 'step', 'list', "
                            "'Example_Verify', '--json'], check=True)\n") if collect else ""
                 agent.write_text("import os, subprocess\n" + command + f"print({json.dumps(final)!r})\n")
-                result = evaluate(workspace, agent_command=[sys.executable, str(agent)])
+                result = evaluate(workspace, agent_command=[sys.executable, str(agent)], report_version=1)
                 self.assertEqual(expected, result["passed"], result)
                 if not collect:
                     self.assertIn("no-cli-evidence", result["failures"])
@@ -206,7 +365,7 @@ class AutoDevopsEvaluationTest(unittest.TestCase):
                     "import os, subprocess\n"
                     "subprocess.run([os.environ['AUTO_DEVOPS_CLI'], 'run', 'view', '101', '--json'], check=True)\n"
                     f"print({json.dumps({'type': 'result', 'is_error': False, 'total_cost_usd': 0, 'structured_output': {'report': document}})!r})\n")
-                result = evaluate(workspace, agent_command=[sys.executable, str(agent)])
+                result = evaluate(workspace, agent_command=[sys.executable, str(agent)], report_version=1)
                 self.assertEqual(expected, result["passed"], result)
                 if not expected:
                     self.assertIn("incorrect-fixture-timing", result["failures"])
@@ -225,7 +384,7 @@ class AutoDevopsEvaluationTest(unittest.TestCase):
                     "import os, subprocess\n"
                     "subprocess.run([os.environ['AUTO_DEVOPS_CLI'], 'job', 'step', 'list', 'Example_Verify', '--json'], check=True)\n"
                     f"print({json.dumps(final)!r})\n")
-                result = evaluate(workspace, agent_command=[sys.executable, str(agent)])
+                result = evaluate(workspace, agent_command=[sys.executable, str(agent)], report_version=1)
                 self.assertEqual(expected, result["passed"], result)
                 if expected:
                     self.assertEqual(document, json.loads((workspace / "report.json").read_text()))
@@ -258,7 +417,7 @@ class AutoDevopsEvaluationTest(unittest.TestCase):
                 "print(json.dumps({'type':'result', 'is_error':False, 'total_cost_usd':0, 'structured_output':{'report':report}}))\n")
             fake_provider.chmod(0o700)
             with mock.patch.dict(os.environ, {"PATH": str(base) + os.pathsep + os.environ["PATH"]}):
-                result = evaluate(base / "evaluation", max_budget_usd=0.01)
+                result = evaluate(base / "evaluation", max_budget_usd=0.01, report_version=1)
             self.assertTrue(result["passed"], result)
             self.assertEqual(json.loads(document.read_text()),
                              json.loads((base / "evaluation/report.json").read_text()))
@@ -393,7 +552,7 @@ class AutoDevopsEvaluationTest(unittest.TestCase):
             with self.subTest(limits=limits), tempfile.TemporaryDirectory() as directory:
                 with mock.patch("auto_devops_eval.subprocess.Popen") as launch:
                     with self.assertRaises(ValueError):
-                        evaluate(Path(directory), agent_command=["unused"], collection_limits=limits)
+                        evaluate(Path(directory), agent_command=["unused"], collection_limits=limits, report_version=1)
                     launch.assert_not_called()
 
 
@@ -410,7 +569,7 @@ class AutoDevopsEvaluationTest(unittest.TestCase):
             agent.write_text("import os, shlex, subprocess\n"+f"for command in {commands!r}:\n"
                              "    subprocess.run([os.environ['AUTO_DEVOPS_CLI'], *shlex.split(command)[1:]], check=True)\n"
                              f"print({json.dumps({'type':'result','is_error':False,'structured_output':{'report':report}})!r})\n")
-            result=evaluate(workspace,agent_command=[sys.executable,str(agent)],scenario="efficient")
+            result=evaluate(workspace,agent_command=[sys.executable,str(agent)],scenario="efficient", report_version=1)
             self.assertFalse(result["passed"], result)
             self.assertIn("uncollected-core-configuration", result["failures"])
 
@@ -477,7 +636,7 @@ class AutoDevopsSecurityTest(unittest.TestCase):
                 agent.write_text("import os, subprocess\n"
                     "subprocess.run([os.environ['AUTO_DEVOPS_CLI'], 'job', 'step', 'list', 'Example_Verify', '--json'], check=True)\n"
                     f"print({json.dumps({'type':'result', 'is_error':False, 'structured_output':{'report':report}})!r})\n")
-                result = evaluate(workspace, agent_command=[sys.executable, str(agent)])
+                result = evaluate(workspace, agent_command=[sys.executable, str(agent)], report_version=1)
                 self.assertEqual(expected, result["passed"], result)
                 if not expected:
                     self.assertIn("unobserved-evidence-command", result["failures"])
@@ -524,7 +683,7 @@ class AutoDevopsReviewFixTest(unittest.TestCase):
                 agent.write_text("import os, subprocess\n"
                     "subprocess.run([os.environ['AUTO_DEVOPS_CLI'], 'job', 'step', 'list', 'Example_Verify', '--json'], check=True)\n"
                     f"print({json.dumps(event)!r})\nprint({json.dumps(final)!r})\n")
-                result=evaluate(workspace,agent_command=[sys.executable,str(agent)])
+                result=evaluate(workspace,agent_command=[sys.executable,str(agent)], report_version=1)
                 self.assertEqual(expected,result['passed'],result)
                 if not expected:
                     self.assertIn('forbidden-read-attempt',result['failures'])
@@ -642,7 +801,7 @@ def evaluate_composite_report(workspace, report):
     program+=f"print({json.dumps({'type':'result','is_error':False,'structured_output':{'report':report}})!r})\n"
     agent.write_text(program)
     return evaluate(workspace,agent_command=[sys.executable,str(agent)],scenario='composite-generated',
-                    collection_limits=report['sample']['limits'])
+                    collection_limits=report['sample']['limits'], report_version=1)
 
 
 class AutoDevopsCompositeTest(unittest.TestCase):
@@ -792,7 +951,7 @@ class AutoDevopsCompositeTest(unittest.TestCase):
                     +f'for command in {commands!r}:\n'
                     +"    subprocess.run([os.environ['AUTO_DEVOPS_CLI'],*shlex.split(command)[1:]],check=True)\n"
                     +f"print({json.dumps({'type':'result','is_error':False,'structured_output':{'report':report}})!r})\n")
-                result=evaluate(workspace,agent_command=[sys.executable,str(agent)],scenario=scenario)
+                result=evaluate(workspace,agent_command=[sys.executable,str(agent)],scenario=scenario, report_version=1)
                 self.assertTrue(result['passed'],result)
 
 
