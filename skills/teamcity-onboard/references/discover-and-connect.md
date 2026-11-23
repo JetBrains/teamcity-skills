@@ -115,7 +115,9 @@ Wait for the answer.
   left out, and put the list in the report file.
 - **Connect the repository**: it needs a remote on a Git host. Without one,
   the user pushes the repository first. Find the connection with
-  `teamcity project connection list` (connections are in the root project), and let the user sign in with
+  `teamcity project connection list`. Connections are in the root project:
+  use the root project only for the connection commands. Let the user sign
+  in with
   `teamcity project connection authorize <conn-id> -p <conn-project-id>`.
   Connections always exist. Then create the root with
   `teamcity project vcs create --url <https-url> -p <project-id> --auth token --connection-id <conn-id> --json`,

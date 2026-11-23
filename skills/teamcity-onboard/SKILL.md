@@ -55,6 +55,10 @@ skill and the `teamcity-cli` skill differ, this skill wins:
   non-interactive shell.
 - Every pipeline you create is a deliverable. Probe and diagnostic pipelines
   are forbidden.
+- Create pipelines and VCS roots only in the project from your task. Every
+  `--project` and `-p` value for them is that project ID:
+  - never `_Root`: the server refuses pipelines there;
+  - never the parent project, even if your VCS root or connection is there.
 - Never ask for or accept a secret value.
 
 ## Say what you are doing
