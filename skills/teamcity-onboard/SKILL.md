@@ -240,17 +240,12 @@ Hook authors: read [the hook contract](references/follow-up-hooks.md).
 Read [Show the value](references/show-the-value.md). The chat keeps what the
 user reads or acts on. The file keeps what someone checks later.
 
-In the chat, short and in plain words. The first line is the link to the
-run page: the green run's `webUrl`, or the red run's with its cause in one
-line. The second line is the link to the pipeline, from
-`pipeline list --json=id,webUrl`, where the user finds every run. The user
-is still on the "Continue in the terminal" page in the browser; these links
-are where they go next. Then:
+In the chat: short, plain words, at most 15 lines. The user reads it in a
+few seconds. The details go to the file. In this order:
 
+- one line: the result. Green, or red with its cause in one line;
 - the artifact: what is published, its size, and the Artifacts tab link;
-- the path to the report file;
 - the value summary that guide describes;
-- one line per TeamCity feature to look at: what the user gets and where;
 - each manual prerequisite in a short sentence, with a link;
 - follow-ups: at most three, one line each, the most useful first, such
   as the full suite when a subset ran, the follow-ups from that guide, and
@@ -258,12 +253,21 @@ are where they go next. Then:
   one needs from the user, such as signing secrets or a VCS root. Leave out
   what the user cannot do at all. No separate "left out" list. After the
   first green run, the third follow-up is the
-  [feedback note](#8-the-feedback-note). End with one question: which
-  follow-up does the user want? While a hook question awaits an answer,
-  that question ends the report instead (step 8). When you have a tool
-  for multiple-choice questions, the follow-ups are that question instead of a list: one
-  option per follow-up, with what it does and what it needs from the
-  user in the option's description.
+  [feedback note](#8-the-feedback-note);
+- the path to the report file;
+- last, the links, each on its own line:
+  - the run: its `webUrl`;
+  - the pipeline, with every run: its `webUrl` from
+    `pipeline list --json=id,webUrl`.
+
+  The user is still on the "Continue in the terminal" page in the browser.
+  These links are the next step.
+
+End with one question: which follow-up does the user want? While a hook
+question waits for an answer, the hook question ends the report (step 8).
+With a tool for multiple-choice questions, ask the follow-ups with it: one
+option per follow-up, and in its description what it does and what it
+needs from the user. Put the links in the text before the question.
 
 In `teamcity-onboarding.md` in the checkout root:
 

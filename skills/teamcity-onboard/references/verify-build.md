@@ -33,6 +33,11 @@ own line, so the user can click it at once and watch the run in the UI.
 Never write "the link" without the URL. The link is the run page, not the
 pipeline or the project.
 
+Then open the first run in the user's browser:
+`teamcity run view <head-build-id> --web`. Before the command, tell the
+user that it opens the run page. If the command fails, say nothing: the
+link is in the message. Open only the first run.
+
 Poll `run tree <id>` and `run view <id> --json`. A queued run has to be
 noticed early. After each poll that shows a change, one line: a job queued
 and its wait reason, a job started, a job finished with its state and test
