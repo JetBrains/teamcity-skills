@@ -17,18 +17,18 @@ Each run starts without confirmation. On every start:
   `--comment 'Onboarding: first run of the new pipeline'` or
   `--comment 'Onboarding: rerun after pinning JDK 17'`;
 - say that nothing is committed or pushed;
-- give the run's `webUrl` from `run start --json` or
-  `run list --json=id,webUrl`: "here it is, if you want to watch";
+- give the run link, in the pipeline form from step 7 of the skill:
+  "here it is, if you want to watch";
 - note the run's `queuedDate` for the cancel guard below.
 
 Only after the first run is queued tell the user in their language:
 
 > Your first build is running on TeamCity. It takes a few minutes.
 > You have a couple of options:
-> * Watch it live and explore TeamCity UI: <run webUrl>
+> * Watch it live and explore TeamCity UI: <run link>
 > * or grab a coffee and relax while I'm setting the things up. TeamCity will notify you when it's done.
 
-Your own words are fine. The message must have the full `webUrl`, on its
+Your own words are fine. The message must have the full run link, on its
 own line, so the user can click it at once and watch the run in the UI.
 Never write "the link" without the URL. The link is the run page, not the
 pipeline or the project.

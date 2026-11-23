@@ -253,7 +253,8 @@ In the chat: short, plain words, at most 15 lines. The user reads it in a
 few seconds. The details go to the file. In this order:
 
 - one line: the result. Green, or red with its cause in one line;
-- the artifact: what is published, its size, and the Artifacts tab link;
+- the artifact: what is published, its size, and the link to its
+  Artifacts tab;
 - the value summary that guide describes;
 - each manual prerequisite in a short sentence, with a link;
 - follow-ups: at most three, one line each, the most useful first, such
@@ -277,6 +278,24 @@ question waits for an answer, the hook question ends the report (step 8).
 With a tool for multiple-choice questions, ask the follow-ups with it: one
 option per follow-up, and in its description what it does and what it
 needs from the user. Put the links in the text before the question.
+
+Write every link in the pipeline form:
+
+- the run: `<server>/pipeline/<pipeline-id>/<head-build-id>`;
+- a job of the run: `<server>/pipeline/<pipeline-id>/<head-build-id>?job=<job-build-id>`;
+- the Artifacts tab of a job: the job link and `&tab=artifacts`;
+- the pipeline: `<server>/pipeline/<pipeline-id>`.
+
+The job page form, `/buildConfiguration/...`, goes through a redirect. The
+`webUrl` from the CLI can have this form.
+
+Where the IDs come from:
+
+- the pipeline ID: `id` from `pipeline list --json=id,webUrl`;
+- the build IDs: `run start --json`, `run list --json=id,webUrl`, and
+  `run tree <head-build-id>`.
+
+Show a build ID only inside a link.
 
 In `teamcity-onboarding.md` in the checkout root:
 
