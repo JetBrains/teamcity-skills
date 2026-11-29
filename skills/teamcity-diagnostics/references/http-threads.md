@@ -1,0 +1,127 @@
+# All HTTP Threads Busy
+
+When the server is slow — pages load slowly or time out, REST calls hang — check the HTTP thread
+pool early. The web server serves requests from a fixed pool of threads (200 by default). Automation
+outside TeamCity — scripts, bots, dashboards, other integrations polling the REST API with heavy
+requests — is a common way to fill it: every request in that pool holds a thread until it finishes,
+and once all threads are busy, everything else waits.
+
+## Is the pool full
+
+Take several [metrics](server-metrics.md#server-metrics) snapshots and compare
+`executors_tomcatHttpThreadPool_activeTasks` with `executors_tomcatHttpThreadPool_poolSize`. Busy
+threads at or near the pool size for minutes means requests queue up. The rate of
+`http_requests_duration_milliseconds_count{apiType="rest_api"}` from clients other than `web_ui`
+shows how much of the traffic is REST API automation.
+
+## Who sends the requests
+
+While a thread serves a request, its name describes the request, and the same description is
+logged for slow requests. It has this form:
+
+```
+GET '/app/rest/builds?locator=...', from client 10.1.2.3:51234, user-agent "python-requests/2.31.0", authenticated as user with id=42, access token name: ci-bot
+```
+
+- `from client` — the client's IP address and port. Behind a proxy that passes the client address,
+  the client comes first and the proxy follows in parentheses.
+- `user-agent` — included for clients that are not browsers; it usually names the tool or script.
+- `authenticated as ...` — the user (with the access token name when a token was used), or
+  `authenticated as build with id <n>` when a build's own credentials were used — that is, a script
+  running inside a TeamCity build. `no auth` means an anonymous request.
+
+**Busy or idle.** In thread dumps, count busy HTTP workers by their stacks, not by their names:
+
+- A busy worker that serves a web or REST request is usually renamed, as above, often starting with
+  `Http RequestId: '<id>'`. Agent requests use their own names: `Request from agent <name>` and
+  `XML-RPC call '<method>'`.
+- An idle worker keeps its plain `http-nio-<port>-exec-<n>` name and waits in the pool's queue: its
+  stack is in `ThreadPoolExecutor.getTask`, in `TaskQueue` or `LinkedBlockingQueue` `take` or `poll`.
+- A worker with a plain name whose stack is anywhere else is busy too — stuck before anything renamed
+  it, for example in a filter. Only its stack shows it.
+- Counting `http-nio-...-exec-` threads counts the workers that exist, busy or idle: the web server
+  creates them on demand and removes idle ones, so the count is not the load.
+- `Thread.State` does not tell busy from idle either: idle workers wait, but so do busy ones parked
+  on a database connection or a lock, and network I/O shows as `RUNNABLE`.
+
+Agents download artifacts through the same port and pool. A burst of slow artifact downloads drains
+the pool and shows up as agents losing their connection to the server.
+
+Collect the request descriptions from two places:
+
+- **Thread dumps** taken while the server is slow — the server's own `longRequest` dumps, or a
+  [thread dump series](thread-dumps.md#thread-dump-series). Each busy HTTP thread carries the description of its
+  request.
+- **`teamcity-diagnostics.log`**: `Request processing took too long: <duration>, request: <description>`
+  for every request slower than 40 seconds.
+
+Group the descriptions and count them:
+
+```bash
+# which client addresses (port removed) occupy the threads or send the slow requests
+grep -h -o -E 'from client [^ ,]+' threadDumps-*/*.txt teamcity-diagnostics.log* \
+  | sed -E 's/:[0-9]+$//' | sort | uniq -c | sort -rn | head -20
+# which user agents
+grep -h -o -E 'user-agent \\?"[^"\\]*' threadDumps-*/*.txt teamcity-diagnostics.log* \
+  | sort | uniq -c | sort -rn | head -20
+# which users, tokens or builds they are authenticated as
+grep -h -o -E 'authenticated as [^,"]+(, access token name: [^,"]+)?' threadDumps-*/*.txt teamcity-diagnostics.log* \
+  | sort | uniq -c | sort -rn | head -20
+# which endpoints, without the query string
+grep -h -o -E "(GET|POST|PUT|DELETE) '[^'?]*" threadDumps-*/*.txt teamcity-diagnostics.log* \
+  | sort | uniq -c | sort -rn | head -20
+```
+
+## Reporting it
+
+When a few clients take most of the threads, outline them for the user: the IP address, the user
+agent, the user and access token name — or the build — and the endpoints with typical parameters,
+with how many threads or slow requests each accounts for.
+
+- Resolve a user id with `/app/rest/users/id:<id>?fields=username,name`.
+- For `authenticated as build with id <n>`, find the build configuration that runs the script:
+  `/app/rest/builds/id:<n>?fields=buildType(id,name,projectName)`.
+- Point out what makes the requests heavy when the URL shows it: no `count:` in a locator, no
+  `fields=` (so the full objects are returned), deep or unbounded locators, or the same request
+  repeated in a tight loop.
+- Suggest that the owner of the automation limit and narrow the requests, poll less often, and use a
+  dedicated user or token so its traffic is easy to identify. Do not suggest raising the number of
+  HTTP threads: with heavy requests, more threads only let them load the server and the database
+  further.
+
+## Interrupting a long-running request
+
+When a few requests have held their threads for a long time and the server is starving, they can be
+interrupted one by one. It is relief, not a fix: the client gets an error, the automation that sent
+the request will likely send it again, and the cause still needs the steps above. Ask the user
+first, naming the request — its id, URL, client and user, and how long it has run.
+
+1. **Take the request id from a thread dump of the node that serves it.** A busy HTTP worker serving
+   a web or REST request is named `TC: <time> Http RequestId: '<id>'; ...`; the time is when the
+   request started. Agent requests (`Request from agent ...`, `XML-RPC call ...`) carry no such id
+   and cannot be interrupted this way.
+2. **Send the interrupt to that same node** — requests are tracked per node, and the id means
+   nothing on another one:
+
+   ```bash
+   TEAMCITY_URL=<server-url> teamcity api '/app/rest/debug/httpRequest/<id>/interrupt' -X POST -i \
+     -H 'Cookie: X-TeamCity-Node-Id-Cookie=<node-id>'
+   ```
+
+   Check the `TeamCity-Node-Id` response header. The answer is `true` when the node had the request
+   and interrupted it, `false` when it did not — the request already finished, or the call reached
+   another node.
+3. **Check that it worked.** Interrupting only asks the thread to stop; code that does not react to
+   it — for example a thread waiting on a database query or a network read — keeps running. The
+   node's `teamcity-diagnostics.log` writes `HTTP request with id '<id>' has been interrupted`, and
+   `Interrupted HTTP request with id '<id>' has finished after <duration>` once the request ended. If
+   that second line does not come and the thread stays in the next dump, the interrupt did not help:
+   say so, and do not repeat it.
+
+Lines `Interrupting the long running HTTP request with id '<id>' executing for <duration>` (and
+`Re-interrupting ...`) in `teamcity-diagnostics.log` mean the server's automatic interrupter for
+long requests is switched on there. It is off by default and controlled by internal properties; per
+the [Ground Rules](../SKILL.md#ground-rules), do not suggest enabling or tuning it without the TeamCity team.
+
+This data identifies people and machines on the user's network: show it to the user, but never send
+it anywhere else.

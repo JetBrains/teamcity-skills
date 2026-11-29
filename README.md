@@ -63,6 +63,7 @@ others.
 | [`migrate-to-teamcity`](skills/migrate-to-teamcity/) | Convert GitHub Actions or Bamboo pipelines to TeamCity. |
 | [`teamcity-onboard`](skills/teamcity-onboard/) | Analyze a repo and its GitHub Actions workflows, create a TeamCity pipeline from YAML, and babysit it until green. |
 | [`teamcity-migrate-remaining-gha`](skills/teamcity-migrate-remaining-gha/) | Extend an existing pipeline with remaining GitHub Actions checks and test matrix variants after consent. |
+| [`teamcity-diagnostics`](skills/teamcity-diagnostics/) | Diagnose a slow or unstable self-hosted TeamCity server from its logs, thread dumps, metrics and REST API. |
 
 Also: [`prompts/`](prompts/) for reusable prompts, and [`examples/`](examples/)
 for a small project you can try the skills against.
@@ -101,6 +102,10 @@ Adding or changing a bundled hook requires a skills release and a CLI release.
 Pull requests are welcome, including new skills.
 
 - Keep each skill self-contained in one folder under `skills/`.
+- Name the folder `teamcity-<topic>`, and give `name:` in `SKILL.md` the same
+  value. Installed skills from all vendors land side by side in one folder,
+  such as `~/.claude/skills/`, so a generic name like `diagnostics` collides
+  with other skills and does not say what it is for.
 - Write for an agent, not a person: concrete commands, exact flags, and the
   gotchas that cause wrong answers.
 - Prefer many focused documents over one large one.

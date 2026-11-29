@@ -3,6 +3,8 @@
 This file is for an AI agent and for a person. Read it before you change a skill.
 
 A skill is plain Markdown in `skills/<name>/`. An agent reads these files as they are. Nothing is generated.
+Name a new skill `teamcity-<topic>`, the same in the folder and in `name:` of its `SKILL.md`: installed skills from
+all vendors share one folder, so the name has to say that it is about TeamCity.
 For how to write a skill, see [Contributing](README.md#contributing).
 
 ## Three versions, three consumers
