@@ -1,2 +1,5 @@
 # Default owners for everything in the repo
 * @vbedrosova
+
+# Diagnostics skill
+/skills/teamcity-diagnostics/ @vbedrosova @pavelsher
