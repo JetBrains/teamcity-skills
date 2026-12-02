@@ -125,9 +125,28 @@ look just as plausible.
 The commands in this skill are written for a POSIX shell: bash, zsh, Git Bash or WSL.
 
 **Use a POSIX shell when there is one.** Git for Windows installs Git Bash, and some agents run
-their commands through it already. There, every command works as written. Check with
-`bash --version`. Git Bash's tools also work from PowerShell by their full path, such as
-`& 'C:\Program Files\Git\usr\bin\grep.exe'`.
+their commands through it already. Check with `bash --version`. Git Bash's tools also work from
+PowerShell by their full path, such as `& 'C:\Program Files\Git\usr\bin\grep.exe'`.
+
+**In Git Bash, turn off path conversion.** Before it starts a Windows program such as `teamcity`,
+Git Bash rewrites every argument that starts with `/` and looks like a file path into a Windows
+path. `teamcity api '/app/rest/debug/threadDump'` then requests
+`/C:/Program Files/Git/app/rest/debug/threadDump`, and the server answers `404` with its HTML
+*Not found* page, exactly as if the endpoint did not exist in this version. Paths with a query
+string, such as `/app/rest/server?fields=version`, are left alone, so only some calls fail: those
+without one, such as `/app/metrics`, `/app/rest/debug/threadDump` or `/app/rest/swagger.json`.
+Add `MSYS_NO_PATHCONV=1` to every call, next to the other variables:
+
+```bash
+MSYS_NO_PATHCONV=1 TEAMCITY_RO=1 TEAMCITY_URL=<server-url> teamcity api '/app/rest/debug/threadDump' --raw
+```
+
+- With it, every command in this skill works as written.
+- `MSYS2_ARG_CONV_EXCL='*'` does the same in a plain MSYS2 shell.
+- When an endpoint answers `404` with an HTML page, rerun the call with `--verbose`: it prints the
+  URL the CLI requested. A path that starts with `/C:/` means the shell changed it, not that the
+  server lacks the endpoint.
+- WSL and the shells on Linux and macOS do not rewrite arguments.
 
 **In PowerShell** (Windows PowerShell 5.1 or PowerShell 7), three things change.
 

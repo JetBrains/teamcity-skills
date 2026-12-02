@@ -1,6 +1,6 @@
 ---
 name: teamcity-diagnostics
-version: 0.2.0
+version: 0.2.1
 description: Diagnose performance and stability problems of a self-hosted (on-premises) TeamCity server, not TeamCity Cloud, using only what TeamCity itself exposes — the REST API (through the TeamCity CLI), server and agent logs, thread dumps, metrics, internal properties and version information. Use when a TeamCity server is slow, unresponsive, runs out of memory, has a growing build queue, hanging builds or disconnecting agents, or misbehaves after an upgrade or configuration change.
 ---
 
@@ -131,8 +131,10 @@ short:
   token that cannot read the logs. Ask for the missing ones before diagnosing (see
   [First checks](references/connecting.md#first-checks)).
 - The commands are written for a POSIX shell. On Windows, use Git Bash or WSL if there is one. In
-  PowerShell, set the variables as `$env:` statements, and never save output to a file with `>`:
-  it corrupts downloaded zips. See [Running on Windows](references/connecting.md#running-on-windows).
+  Git Bash, add `MSYS_NO_PATHCONV=1` to every call: otherwise it turns paths without a query
+  string, such as `/app/rest/debug/threadDump`, into Windows paths, and the server answers `404`.
+  In PowerShell, set the variables as `$env:` statements, and never save output to a file with
+  `>`: it corrupts downloaded zips. See [Running on Windows](references/connecting.md#running-on-windows).
 - In a multi-node setup, route each node-specific call with the node cookie and check the
   `TeamCity-Node-Id` response header.
 - Calls that change the server are limited to the allowed diagnostic actions in the ground rules,
