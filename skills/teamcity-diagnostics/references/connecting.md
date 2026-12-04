@@ -113,6 +113,15 @@ look just as plausible.
     always bound the list: `count:`, a `buildType:`, `sinceDate:`, or `state:`.
   - Ask for the expensive fields of the few builds you then look at, one build at a time:
     `/app/rest/builds/id:<id>?fields=...` or `/app/rest/builds/id:<id>/statistics`.
+- **`count` in a response is the size of that page, not the total.** A `count:<n>` in the locator
+  caps it at `n`: `/app/rest/buildQueue?locator=count:1&fields=count` returns `1` whatever the queue
+  size. To get a total:
+  - For the build queue and for agents, leave `count:` out: `/app/rest/buildQueue?fields=count`,
+    `/app/rest/agents?locator=connected:true,authorized:true&fields=count`.
+  - `/app/rest/builds` is paged even without `count:` — 100 builds per page by default — so its
+    `count` stops at 100. Bound the locator (`sinceDate:`, `buildType:`, `state:`) and set a
+    `count:` above any possible result, or use `--paginate --slurp` and count the items.
+  - When the response has a `nextHref`, there are more pages, and `count` is not the total.
 - **Add `defaultFilter:false` to build locators** when counting or looking for failures. Without it,
   builds that failed to start, canceled builds and personal builds are left out — often exactly the
   ones that matter. Canceled builds have status `UNKNOWN`, so `status:FAILURE` does not find them;
