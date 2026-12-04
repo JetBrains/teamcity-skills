@@ -60,12 +60,25 @@ The builds have no agent to run on. That means one of:
   builds that finished on the agent but not yet on the server (see the build log message metrics).
 - **No agent matches the builds' requirements.** `build_queue_incompatible` counts such builds. For
   one build, start from `/app/rest/buildQueue/id:<build-id>?fields=compatibleAgents(count)`. To see
-  why a particular agent does not match, use
-  `/app/rest/agents/id:<agent-id>/incompatibleBuildTypes?fields=compatibility($long)` — it checks the
-  agent against every build configuration on the server, so on a large server it is a heavy request:
-  run it once, for the one agent that should have taken the build. It evaluates the current
-  settings, while a queued build keeps the settings it was queued with: after a fix, the build may
-  need to be re-queued. Agents may also be disconnected, unauthorized, disabled or in another pool —
+  why a particular agent does not match, use `/app/rest/agents/id:<agent-id>/incompatibleBuildTypes`
+  with the fields below — it checks the agent against every build configuration on the server, so
+  on a large server it is a heavy request: run it once, for the one agent that should have taken
+  the build.
+  - The answer lists every build configuration the agent cannot run, not only the one you are
+    after, and it cannot be narrowed to one configuration on the server: on a large server it was
+    about 4.4 MB for 29,000 configurations. Save it to a file and search there, as with logs.
+  - The reasons come back only when you ask for them. Without the reason fields each entry carries
+    just the build configuration. Ask for all of them in that one request:
+
+    ```bash
+    TEAMCITY_RO=1 TEAMCITY_URL=<server-url> teamcity api \
+      '/app/rest/agents/id:<agent-id>/incompatibleBuildTypes?fields=count,compatibility(buildType(id),incompatibilityDescription,incompatibleRunner,unmetRequirements($long),undefinedParameters($long),invalidRunnerParameters($long),missedVcsPlugins($long))' \
+      > incompatible-<agent-id>.json
+    grep -n -A30 '"id": *"<build-type-id>"' incompatible-<agent-id>.json
+    ```
+
+  The check evaluates the current settings, while a queued build keeps the settings it was queued
+  with: after a fix, the build may need to be re-queued. Agents may also be disconnected, unauthorized, disabled or in another pool —
   see agents and pools in [Health and load](rest-api.md#health-and-load).
 
   A common hidden cause: a parameter reference that no agent can resolve becomes an implicit
