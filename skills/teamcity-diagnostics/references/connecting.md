@@ -7,7 +7,9 @@ with `curl` or any other HTTP client.
 ## Set it up
 
 1. Check whether it is installed: `teamcity --version`. If not, ask the user to install it and
-   wait until they confirm. Do not install it yourself.
+   wait until they confirm. Do not install it yourself. The skill needs CLI **1.9.1 or later**; if
+   the installed version is older, ask the user to update it (see
+   [Keep this skill current](../SKILL.md#keep-this-skill-current) for the commands).
 
    | Platform | Command |
    |---|---|

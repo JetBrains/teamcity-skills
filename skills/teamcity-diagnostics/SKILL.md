@@ -1,6 +1,6 @@
 ---
 name: teamcity-diagnostics
-version: 0.2.1
+version: 0.2.2
 description: Diagnose performance and stability problems of a self-hosted (on-premises) TeamCity server, not TeamCity Cloud, using only what TeamCity itself exposes — the REST API (through the TeamCity CLI), server and agent logs, thread dumps, metrics, internal properties and version information. Use when a TeamCity server is slow, unresponsive, runs out of memory, has a growing build queue, hanging builds or disconnecting agents, or misbehaves after an upgrade or configuration change.
 ---
 
@@ -146,11 +146,25 @@ This skill changes often: new checks, corrected commands, gotchas found in real 
 Check once at the start of every diagnostics session, before the first request to the server, and
 tell the user what you found. Never update anything yourself — the update is the user's.
 
+- **The TeamCity CLI, whichever way the skill was installed.** Run `teamcity --version` first; it
+  prints `teamcity version <x.y.z>`. The skill needs **1.9.1 or later**: older releases lack
+  commands and options it uses, `teamcity update --check` among them. If the version is older, stop
+  and ask the user to update the CLI, and wait until they confirm:
+
+  | Installed with | Update command |
+  |---|---|
+  | Homebrew | `brew upgrade jetbrains/utils/teamcity` |
+  | the install script | `curl -fsSL https://jb.gg/tc/install \| bash` again |
+  | winget | `winget upgrade JetBrains.TeamCityCLI` |
+  | anything else | see the [TeamCity CLI documentation](https://jb.gg/tc/docs) |
+
+  If the user cannot update, go on with the installed CLI, and say in your findings that commands
+  it does not know were skipped.
 - **Installed through the TeamCity CLI** (the skill file is a short stub that runs
   `teamcity skill guide teamcity-diagnostics`): the guide comes from the `teamcity` binary, so the
-  skill is as new as the CLI. Run `teamcity update --check`; it only reports and never installs. If
-  a newer release exists, suggest that the user runs `teamcity update` and then
-  `teamcity skill update teamcity-diagnostics`.
+  skill is as new as the CLI. With CLI 1.9.1 or later, run `teamcity update --check`; it only
+  reports and never installs. If a newer release exists, suggest that the user runs
+  `teamcity update` and then `teamcity skill update teamcity-diagnostics`.
 - **Installed as the Claude Code plugin or copied by hand** (the full skill is on disk): compare the
   `version:` at the top of this file with the latest one in the repository:
 
