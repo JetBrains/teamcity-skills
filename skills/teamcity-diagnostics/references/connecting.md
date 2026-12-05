@@ -40,7 +40,10 @@ with `curl` or any other HTTP client.
    - *View server settings* (`VIEW_SERVER_SETTINGS`) — plugins, data directory files, licensing,
      clean-up settings;
    - *View usage statistics* (`VIEW_USAGE_STATISTICS`) — metrics;
-   - *View audit log* (`VIEW_AUDIT_LOG`) — the audit log.
+   - *View audit log* (`VIEW_AUDIT_LOG`) — the audit log;
+   - optionally, *View all registered users* (`VIEW_ALL_USERS`) — to turn the user ids in thread
+     names and logs into user names (see [Who sends the requests](http-threads.md#who-sends-the-requests)).
+     Without it the diagnosis works, but reports users by id only.
 
    *Administer build agent machines* and *Invoke interactive agent terminals*, needed for agent logs,
    agent thread dumps and the agent terminal, are among the defaults. A token never gets more than
@@ -329,7 +332,7 @@ the server's web pages do.
   of the current token instead, one server-level permission at a time:
 
   ```bash
-  for p in manage_server_installation view_server_settings view_usage_statistics view_audit_log; do
+  for p in manage_server_installation view_server_settings view_usage_statistics view_audit_log view_all_users; do
     printf '%-28s ' "$p"
     TEAMCITY_RO=1 TEAMCITY_URL=<server-url> teamcity api "/app/rest/users/current/permissions?locator=permission:$p&fields=count" | grep -o '"count": *[0-9]*'
   done
@@ -344,8 +347,11 @@ the server's web pages do.
     | `view_server_settings` | plugins, data directory files, licensing |
     | `view_usage_statistics` | metrics |
     | `view_audit_log` | the audit log |
+    | `view_all_users` (optional) | user names for the user ids in thread names and logs |
 
-  - When one is missing, tell the user before going further: name the permission and what it is
+  - `view_all_users` is optional: when it is missing, mention once that users will be reported by
+    id, and go on.
+  - When one of the others is missing, tell the user before going further: name the permission and what it is
     needed for, and ask them to run `teamcity auth login --server <server-url>` again with it
     ticked. If they cannot get it — their role does not include it — continue with what is
     available, and say what the diagnosis cannot cover.
