@@ -25,7 +25,9 @@ in the queue, ask `/app/rest/buildQueue/id:<build-id>?fields=waitReason,queuedWa
 
 - Waiting for compatible or idle agents, for the limit of running builds, or for snapshot
   dependencies: the build waited for resources or other builds, not for TeamCity. When many builds
-  wait, see [Builds Stuck in the Queue](build-queue.md#builds-stuck-in-the-queue).
+  wait, see [Builds Stuck in the Queue](build-queue.md#builds-stuck-in-the-queue). When the chain
+  waited because its dependencies ran again instead of reusing existing builds, see
+  [Builds Not Reused in a Build Chain](build-chain-optimization.md#builds-not-reused-in-a-build-chain).
 - `Waiting for the build queue distribution process`, `Build queue synchronization delay` or
   `TeamCity server startup delay`: the server itself was slow to start the build. Look at the
   server's health at that time: [Server Metrics](server-metrics.md#server-metrics), the logs and thread dumps.

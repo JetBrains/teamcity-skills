@@ -140,6 +140,7 @@ The entities appear in fixed forms:
 | `Executing <trigger> of <Project :: Configuration> {id=<external id>/<internal id>}` | a build trigger being processed, and its build configuration | the build configuration, as above |
 | `Processing <n> branches` | the VCS trigger going through the branches of a configuration; read it with the outer operation that names the configuration | — |
 | `Calculate changes build type: <id>, promotion id: <id>, build id: <id>, branch: <name>, ...` | computing the changes of a build: build configuration (often the internal id), build and branch | the build configuration and the build, as above |
+| `user with id=<id>`, often after `authenticated as` | the user a request or an action runs for | `/app/rest/users/id:<id>?fields=id,username,name` — needs *View all registered users*, see [Who sends the requests](http-threads.md#who-sends-the-requests) |
 | `Running child process: git ...` and similar | a command the server runs, for example a Git fetch | — |
 
 Count which entities the busy threads are working on, across all downloaded dumps:

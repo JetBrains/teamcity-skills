@@ -6,6 +6,10 @@ outside TeamCity — scripts, bots, dashboards, other integrations polling the R
 requests — is a common way to fill it: every request in that pool holds a thread until it finishes,
 and once all threads are busy, everything else waits.
 
+When the complaint is about the UI, and only some users or pages are slow, see
+[Slow UI](slow-ui.md#slow-ui) first: it tells the server from the network and the browser by matching
+what the browser recorded with the thread dumps.
+
 ## Is the pool full
 
 Take several [metrics](server-metrics.md#server-metrics) snapshots and compare
@@ -78,7 +82,18 @@ When a few clients take most of the threads, outline them for the user: the IP a
 agent, the user and access token name — or the build — and the endpoints with typical parameters,
 with how many threads or slow requests each accounts for.
 
-- Resolve a user id with `/app/rest/users/id:<id>?fields=username,name`.
+- **Resolve the users.** Thread names and log lines name the user by id, as `user with id=<id>`.
+  Collect the ids, then ask for each one:
+
+  ```bash
+  grep -h -o -E 'user with id=[0-9]+' threadDumps-*/*.txt teamcity-diagnostics.log* | sort | uniq -c | sort -rn
+  TEAMCITY_RO=1 TEAMCITY_URL=<server-url> teamcity api '/app/rest/users/id:<id>?fields=id,username,name'
+  ```
+
+  This needs the optional *View all registered users* permission on the token (see
+  [Set it up](connecting.md#set-it-up)). Without it the server answers `User not found` even for a user
+  that exists — it does not say whether the user is missing or hidden. Then report the user by id,
+  and say that an administrator can look the id up under *Administration → Users*.
 - For `authenticated as build with id <n>`, find the build configuration that runs the script:
   `/app/rest/builds/id:<n>?fields=buildType(id,name,projectName)`.
 - Point out what makes the requests heavy when the URL shows it: no `count:` in a locator, no

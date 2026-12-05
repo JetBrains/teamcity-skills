@@ -142,6 +142,9 @@ it with what the diagnostics showed. When it matches:
 
 ## When nothing matches
 
+Search the [knowledge base](knowledge-base.md#the-teamcity-knowledge-base) too, if you have not yet:
+support articles cover many problems that are not bugs and so are not in the tracker.
+
 Write a short draft of a `Performance Problem` or `Bug` report for the user: TeamCity version,
 what happens, how often and since when, and what the diagnostics showed. Keep it free of
 anything identifying their installation, and list the files they could attach (thread dumps, a

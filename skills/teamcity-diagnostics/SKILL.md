@@ -1,7 +1,7 @@
 ---
 name: teamcity-diagnostics
-version: 0.2.0
-description: Diagnose performance and stability problems of a self-hosted (on-premises) TeamCity server, not TeamCity Cloud, using only what TeamCity itself exposes — the REST API (through the TeamCity CLI), server and agent logs, thread dumps, metrics, internal properties and version information. Use when a TeamCity server is slow, unresponsive, runs out of memory, has a growing build queue, hanging builds or disconnecting agents, or misbehaves after an upgrade or configuration change.
+version: 0.3.0
+description: Diagnose performance and stability problems of a self-hosted (on-premises) TeamCity server, not TeamCity Cloud, using only what TeamCity itself exposes — the REST API (through the TeamCity CLI), server and agent logs, thread dumps, metrics, internal properties and version information. Use when a TeamCity server is slow, unresponsive, runs out of memory, has a growing build queue, hanging builds or disconnecting agents, does not start, does not clean up builds or their data, does not reuse builds in a build chain, or misbehaves after an upgrade or configuration change.
 ---
 
 # TeamCity Server Diagnostics
@@ -69,7 +69,9 @@ whether the logs are collected or stored elsewhere before drawing conclusions fr
   Report what you found with the evidence, and tell the user to confirm such a change with the
   TeamCity team (JetBrains support) first. This holds even when a workaround in an issue or on the
   internet names the property. The one exception is the documented properties for
-  [periodic thread dumps](references/saved-thread-dumps.md#periodic-thread-dumps-set-up-through-internal-properties),
+  [periodic thread dumps](references/saved-thread-dumps.md#periodic-thread-dumps-set-up-through-internal-properties)
+  and the configuration parameter for the
+  [build chain optimization log](references/build-chain-optimization.md#turning-on-the-optimization-log),
   which exist for collecting diagnostics.
 - **Version first.** Fetch the server version before anything else (see
   [First checks](references/connecting.md#first-checks)). Endpoints, metrics
@@ -87,7 +89,8 @@ whether the logs are collected or stored elsewhere before drawing conclusions fr
   configuration files can contain passwords, tokens and connection strings. Redact values that look
   like credentials before showing or quoting them. Never ask the server to decrypt or unscramble a
   value. Nothing that identifies the installation goes to an outside service either, such as the
-  [TeamCity tracker](references/known-issues.md#known-issues-in-the-teamcity-tracker).
+  [TeamCity tracker](references/known-issues.md#known-issues-in-the-teamcity-tracker) or the
+  [knowledge base](references/knowledge-base.md#the-teamcity-knowledge-base).
 - **Snapshots lie.** A single thread dump, metrics read or queue size is one instant. Sample several
   times over a few minutes before calling something stuck, growing or saturated.
 - **One node at a time.** In a multi-node setup each node answers for itself: logs, thread dumps,
@@ -131,12 +134,41 @@ short:
   token that cannot read the logs. Ask for the missing ones before diagnosing (see
   [First checks](references/connecting.md#first-checks)).
 - The commands are written for a POSIX shell. On Windows, use Git Bash or WSL if there is one. In
-  PowerShell, set the variables as `$env:` statements, and never save output to a file with `>`:
-  it corrupts downloaded zips. See [Running on Windows](references/connecting.md#running-on-windows).
+  Git Bash, add `MSYS_NO_PATHCONV=1` to every call: otherwise it turns paths without a query
+  string, such as `/app/rest/debug/threadDump`, into Windows paths, and the server answers `404`.
+  In PowerShell, set the variables as `$env:` statements, and never save output to a file with
+  `>`: it corrupts downloaded zips. See [Running on Windows](references/connecting.md#running-on-windows).
 - In a multi-node setup, route each node-specific call with the node cookie and check the
   `TeamCity-Node-Id` response header.
 - Calls that change the server are limited to the allowed diagnostic actions in the ground rules,
   each after the user agrees.
+- If the server does not answer — it is down, does not finish starting or waits on its maintenance
+  page — there is no REST API. Ask the user for an archive of the logs folder and continue on it:
+  see [When the Server Does Not Answer](references/server-down.md#when-the-server-does-not-answer).
+
+## When the user brings a specific error
+
+An error message, a log line or an exception the user pasted, or one you found yourself, is
+often already known to JetBrains. Search for it every time, whatever the server's version, in this
+order:
+
+1. **Find it in the logs.** Get the full message and stack trace, the first time it appears, how
+   often it repeats and on which nodes (see
+   [Searching the server logs](references/searching-logs.md#searching-for-recent-errors)). A pasted
+   message is often shortened, and the root cause is usually further down the stack trace.
+2. **Search the tracker and the knowledge base** for the error text: the
+   [TeamCity tracker](references/known-issues.md#known-issues-in-the-teamcity-tracker) and the
+   [knowledge base](references/knowledge-base.md#the-teamcity-knowledge-base). First leave out
+   anything specific to this server: ids, names, URLs, paths and numbers. Put the rest in quotes,
+   and try a couple of phrasings. Search by the exception class and the root cause too.
+3. **Match the results to the evidence.** For a tracker issue, compare its `Fix versions` with the
+   server's version (see [Reading the result](references/known-issues.md#reading-the-result)). For
+   an article, compare its conditions and version with what the logs show. Say which parts match;
+   a similar title alone does not make it the cause.
+4. **Report.** Give the matching issues and articles with their links, and what follows from them:
+   a version to upgrade to that has the fix, a workaround to confirm with the TeamCity team, or a
+   configuration change. If nothing public matches, say so and go on with the diagnostics (see
+   [When nothing matches](references/known-issues.md#when-nothing-matches)).
 
 ## Keep this skill current
 
@@ -144,11 +176,25 @@ This skill changes often: new checks, corrected commands, gotchas found in real 
 Check once at the start of every diagnostics session, before the first request to the server, and
 tell the user what you found. Never update anything yourself — the update is the user's.
 
+- **The TeamCity CLI, whichever way the skill was installed.** Run `teamcity --version` first; it
+  prints `teamcity version <x.y.z>`. The skill needs **1.9.1 or later**: older releases lack
+  commands and options it uses, `teamcity update --check` among them. If the version is older, stop
+  and ask the user to update the CLI, and wait until they confirm:
+
+  | Installed with | Update command |
+  |---|---|
+  | Homebrew | `brew upgrade jetbrains/utils/teamcity` |
+  | the install script | `curl -fsSL https://jb.gg/tc/install \| bash` again |
+  | winget | `winget upgrade JetBrains.TeamCityCLI` |
+  | anything else | see the [TeamCity CLI documentation](https://jb.gg/tc/docs) |
+
+  If the user cannot update, go on with the installed CLI, and say in your findings that commands
+  it does not know were skipped.
 - **Installed through the TeamCity CLI** (the skill file is a short stub that runs
   `teamcity skill guide teamcity-diagnostics`): the guide comes from the `teamcity` binary, so the
-  skill is as new as the CLI. Run `teamcity update --check`; it only reports and never installs. If
-  a newer release exists, suggest that the user runs `teamcity update` and then
-  `teamcity skill update teamcity-diagnostics`.
+  skill is as new as the CLI. With CLI 1.9.1 or later, run `teamcity update --check`; it only
+  reports and never installs. If a newer release exists, suggest that the user runs
+  `teamcity update` and then `teamcity skill update teamcity-diagnostics`.
 - **Installed as the Claude Code plugin or copied by hand** (the full skill is on disk): compare the
   `version:` at the top of this file with the latest one in the repository:
 
@@ -170,6 +216,7 @@ Read only the reference the problem needs. Each covers one area and links to the
 | Problem or task | Reference |
 |---|---|
 | Setting up the CLI, permissions, the server and node to talk to, a proxy in front | [connecting.md](references/connecting.md) |
+| The server is down, does not start, or waits on its maintenance page | [server-down.md](references/server-down.md) |
 | Which REST endpoints exist, which permission each needs, which never to call | [rest-api.md](references/rest-api.md) |
 | Downloading logs and other server files | [server-files.md](references/server-files.md) |
 | Which log file to read, on which node, how far back it goes | [server-logs.md](references/server-logs.md) |
@@ -181,6 +228,7 @@ Read only the reference the problem needs. Each covers one area and links to the
 | Thread dumps the server saved itself | [saved-thread-dumps.md](references/saved-thread-dumps.md) |
 | Memory, garbage collection, code cache, class histogram | [memory.md](references/memory.md) |
 | Pages and the REST API are slow, all HTTP threads busy, heavy automation | [http-threads.md](references/http-threads.md) |
+| The UI is slow for a user: the browser, the network or the server; matching a HAR with thread dumps | [slow-ui.md](references/slow-ui.md) |
 | Builds do not start, the queue grows | [build-queue.md](references/build-queue.md) |
 | One build or configuration is slow | [slow-build.md](references/slow-build.md) |
 | Running builds hang, agents lose the connection | [hanging-builds.md](references/hanging-builds.md) |
@@ -188,11 +236,14 @@ Read only the reference the problem needs. Each covers one area and links to the
 | Changes are detected late, Git is slow | [git.md](references/git.md) |
 | Third-party plugins as a cause | [plugins.md](references/plugins.md) |
 | Corrupted build logs | [corrupted-build-logs.md](references/corrupted-build-logs.md) |
+| A build, its artifacts or other data are not cleaned up | [cleanup.md](references/cleanup.md) |
+| A build chain runs its dependencies again instead of reusing existing builds | [build-chain-optimization.md](references/build-chain-optimization.md) |
 | Settings changed on one node do not reach the others | [diagnostics-page.md](references/diagnostics-page.md) |
 | Security: known vulnerabilities in the version, missing security patches, the custom encryption key — check on every server | [security.md](references/security.md) |
 | Internal properties, database and JVM settings the server started with | [startup-configuration.md](references/startup-configuration.md) |
 | The problem started after an upgrade; downgrading | [upgrades.md](references/upgrades.md) |
 | Is it a known issue, is it fixed | [known-issues.md](references/known-issues.md) |
+| Has JetBrains support seen this error or symptom before, what solved it | [knowledge-base.md](references/knowledge-base.md) |
 | Is there a newer release, does it fix the problem | [known-issues.md](references/known-issues.md#fixes-released-after-the-servers-version) |
 | A problem is found: gathering the evidence and packing it with the conclusions into one zip for JetBrains | [evidence-archive.md](references/evidence-archive.md) |
 | Reporting the problem and sending logs, dumps or other large files to JetBrains | [known-issues.md](references/known-issues.md#sending-diagnostic-files-to-jetbrains) |

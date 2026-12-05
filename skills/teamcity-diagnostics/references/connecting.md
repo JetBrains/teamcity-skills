@@ -7,7 +7,9 @@ with `curl` or any other HTTP client.
 ## Set it up
 
 1. Check whether it is installed: `teamcity --version`. If not, ask the user to install it and
-   wait until they confirm. Do not install it yourself.
+   wait until they confirm. Do not install it yourself. The skill needs CLI **1.9.1 or later**; if
+   the installed version is older, ask the user to update it (see
+   [Keep this skill current](../SKILL.md#keep-this-skill-current) for the commands).
 
    | Platform | Command |
    |---|---|
@@ -38,7 +40,10 @@ with `curl` or any other HTTP client.
    - *View server settings* (`VIEW_SERVER_SETTINGS`) — plugins, data directory files, licensing,
      clean-up settings;
    - *View usage statistics* (`VIEW_USAGE_STATISTICS`) — metrics;
-   - *View audit log* (`VIEW_AUDIT_LOG`) — the audit log.
+   - *View audit log* (`VIEW_AUDIT_LOG`) — the audit log;
+   - optionally, *View all registered users* (`VIEW_ALL_USERS`) — to turn the user ids in thread
+     names and logs into user names (see [Who sends the requests](http-threads.md#who-sends-the-requests)).
+     Without it the diagnosis works, but reports users by id only.
 
    *Administer build agent machines* and *Invoke interactive agent terminals*, needed for agent logs,
    agent thread dumps and the agent terminal, are among the defaults. A token never gets more than
@@ -111,6 +116,15 @@ look just as plausible.
     always bound the list: `count:`, a `buildType:`, `sinceDate:`, or `state:`.
   - Ask for the expensive fields of the few builds you then look at, one build at a time:
     `/app/rest/builds/id:<id>?fields=...` or `/app/rest/builds/id:<id>/statistics`.
+- **`count` in a response is the size of that page, not the total.** A `count:<n>` in the locator
+  caps it at `n`: `/app/rest/buildQueue?locator=count:1&fields=count` returns `1` whatever the queue
+  size. To get a total:
+  - For the build queue and for agents, leave `count:` out: `/app/rest/buildQueue?fields=count`,
+    `/app/rest/agents?locator=connected:true,authorized:true&fields=count`.
+  - `/app/rest/builds` is paged even without `count:` — 100 builds per page by default — so its
+    `count` stops at 100. Bound the locator (`sinceDate:`, `buildType:`, `state:`) and set a
+    `count:` above any possible result, or use `--paginate --slurp` and count the items.
+  - When the response has a `nextHref`, there are more pages, and `count` is not the total.
 - **Add `defaultFilter:false` to build locators** when counting or looking for failures. Without it,
   builds that failed to start, canceled builds and personal builds are left out — often exactly the
   ones that matter. Canceled builds have status `UNKNOWN`, so `status:FAILURE` does not find them;
@@ -125,9 +139,28 @@ look just as plausible.
 The commands in this skill are written for a POSIX shell: bash, zsh, Git Bash or WSL.
 
 **Use a POSIX shell when there is one.** Git for Windows installs Git Bash, and some agents run
-their commands through it already. There, every command works as written. Check with
-`bash --version`. Git Bash's tools also work from PowerShell by their full path, such as
-`& 'C:\Program Files\Git\usr\bin\grep.exe'`.
+their commands through it already. Check with `bash --version`. Git Bash's tools also work from
+PowerShell by their full path, such as `& 'C:\Program Files\Git\usr\bin\grep.exe'`.
+
+**In Git Bash, turn off path conversion.** Before it starts a Windows program such as `teamcity`,
+Git Bash rewrites every argument that starts with `/` and looks like a file path into a Windows
+path. `teamcity api '/app/rest/debug/threadDump'` then requests
+`/C:/Program Files/Git/app/rest/debug/threadDump`, and the server answers `404` with its HTML
+*Not found* page, exactly as if the endpoint did not exist in this version. Paths with a query
+string, such as `/app/rest/server?fields=version`, are left alone, so only some calls fail: those
+without one, such as `/app/metrics`, `/app/rest/debug/threadDump` or `/app/rest/swagger.json`.
+Add `MSYS_NO_PATHCONV=1` to every call, next to the other variables:
+
+```bash
+MSYS_NO_PATHCONV=1 TEAMCITY_RO=1 TEAMCITY_URL=<server-url> teamcity api '/app/rest/debug/threadDump' --raw
+```
+
+- With it, every command in this skill works as written.
+- `MSYS2_ARG_CONV_EXCL='*'` does the same in a plain MSYS2 shell.
+- When an endpoint answers `404` with an HTML page, rerun the call with `--verbose`: it prints the
+  URL the CLI requested. A path that starts with `/C:/` means the shell changed it, not that the
+  server lacks the endpoint.
+- WSL and the shells on Linux and macOS do not rewrite arguments.
 
 **In PowerShell** (Windows PowerShell 5.1 or PowerShell 7), three things change.
 
@@ -289,7 +322,8 @@ the server's web pages do.
 
 - Check the server: `webUrl` and `version` from `/app/rest/server` (see
   [Name the server on every call](#name-the-server-on-every-call)), and that it is not a
-  [TeamCity Cloud instance](#is-it-teamcity-cloud).
+  [TeamCity Cloud instance](#is-it-teamcity-cloud). If the server does not answer at all, see
+  [When the Server Does Not Answer](server-down.md#when-the-server-does-not-answer).
 - Run the [security checks](security.md#security) — known vulnerabilities in this version, security
   patches, the custom encryption key — and report what they find.
 - **Check what the token can do, not what the user's roles say.** A token gets only the
@@ -299,7 +333,7 @@ the server's web pages do.
   of the current token instead, one server-level permission at a time:
 
   ```bash
-  for p in manage_server_installation view_server_settings view_usage_statistics view_audit_log; do
+  for p in manage_server_installation view_server_settings view_usage_statistics view_audit_log view_all_users; do
     printf '%-28s ' "$p"
     TEAMCITY_RO=1 TEAMCITY_URL=<server-url> teamcity api "/app/rest/users/current/permissions?locator=permission:$p&fields=count" | grep -o '"count": *[0-9]*'
   done
@@ -314,8 +348,11 @@ the server's web pages do.
     | `view_server_settings` | plugins, data directory files, licensing |
     | `view_usage_statistics` | metrics |
     | `view_audit_log` | the audit log |
+    | `view_all_users` (optional) | user names for the user ids in thread names and logs |
 
-  - When one is missing, tell the user before going further: name the permission and what it is
+  - `view_all_users` is optional: when it is missing, mention once that users will be reported by
+    id, and go on.
+  - When one of the others is missing, tell the user before going further: name the permission and what it is
     needed for, and ask them to run `teamcity auth login --server <server-url>` again with it
     ticked. If they cannot get it — their role does not include it — continue with what is
     available, and say what the diagnosis cannot cover.
