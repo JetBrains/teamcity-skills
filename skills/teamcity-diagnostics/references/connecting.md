@@ -322,7 +322,8 @@ the server's web pages do.
 
 - Check the server: `webUrl` and `version` from `/app/rest/server` (see
   [Name the server on every call](#name-the-server-on-every-call)), and that it is not a
-  [TeamCity Cloud instance](#is-it-teamcity-cloud).
+  [TeamCity Cloud instance](#is-it-teamcity-cloud). If the server does not answer at all, see
+  [When the Server Does Not Answer](server-down.md#when-the-server-does-not-answer).
 - Run the [security checks](security.md#security) — known vulnerabilities in this version, security
   patches, the custom encryption key — and report what they find.
 - **Check what the token can do, not what the user's roles say.** A token gets only the
