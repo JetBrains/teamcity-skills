@@ -1,7 +1,7 @@
 ---
 name: teamcity-diagnostics
 version: 0.3.0
-description: Diagnose performance and stability problems of a self-hosted (on-premises) TeamCity server, not TeamCity Cloud, using only what TeamCity itself exposes — the REST API (through the TeamCity CLI), server and agent logs, thread dumps, metrics, internal properties and version information. Use when a TeamCity server is slow, unresponsive, runs out of memory, has a growing build queue, hanging builds or disconnecting agents, does not clean up builds or their data, or misbehaves after an upgrade or configuration change.
+description: Diagnose performance and stability problems of a self-hosted (on-premises) TeamCity server, not TeamCity Cloud, using only what TeamCity itself exposes — the REST API (through the TeamCity CLI), server and agent logs, thread dumps, metrics, internal properties and version information. Use when a TeamCity server is slow, unresponsive, runs out of memory, has a growing build queue, hanging builds or disconnecting agents, does not start, does not clean up builds or their data, does not reuse builds in a build chain, or misbehaves after an upgrade or configuration change.
 ---
 
 # TeamCity Server Diagnostics
@@ -69,7 +69,9 @@ whether the logs are collected or stored elsewhere before drawing conclusions fr
   Report what you found with the evidence, and tell the user to confirm such a change with the
   TeamCity team (JetBrains support) first. This holds even when a workaround in an issue or on the
   internet names the property. The one exception is the documented properties for
-  [periodic thread dumps](references/saved-thread-dumps.md#periodic-thread-dumps-set-up-through-internal-properties),
+  [periodic thread dumps](references/saved-thread-dumps.md#periodic-thread-dumps-set-up-through-internal-properties)
+  and the configuration parameter for the
+  [build chain optimization log](references/build-chain-optimization.md#turning-on-the-optimization-log),
   which exist for collecting diagnostics.
 - **Version first.** Fetch the server version before anything else (see
   [First checks](references/connecting.md#first-checks)). Endpoints, metrics
@@ -139,6 +141,9 @@ short:
   `TeamCity-Node-Id` response header.
 - Calls that change the server are limited to the allowed diagnostic actions in the ground rules,
   each after the user agrees.
+- If the server does not answer — it is down, does not finish starting or waits on its maintenance
+  page — there is no REST API. Ask the user for an archive of the logs folder and continue on it:
+  see [When the Server Does Not Answer](references/server-down.md#when-the-server-does-not-answer).
 
 ## Keep this skill current
 
@@ -186,6 +191,7 @@ Read only the reference the problem needs. Each covers one area and links to the
 | Problem or task | Reference |
 |---|---|
 | Setting up the CLI, permissions, the server and node to talk to, a proxy in front | [connecting.md](references/connecting.md) |
+| The server is down, does not start, or waits on its maintenance page | [server-down.md](references/server-down.md) |
 | Which REST endpoints exist, which permission each needs, which never to call | [rest-api.md](references/rest-api.md) |
 | Downloading logs and other server files | [server-files.md](references/server-files.md) |
 | Which log file to read, on which node, how far back it goes | [server-logs.md](references/server-logs.md) |
@@ -205,6 +211,7 @@ Read only the reference the problem needs. Each covers one area and links to the
 | Third-party plugins as a cause | [plugins.md](references/plugins.md) |
 | Corrupted build logs | [corrupted-build-logs.md](references/corrupted-build-logs.md) |
 | A build, its artifacts or other data are not cleaned up | [cleanup.md](references/cleanup.md) |
+| A build chain runs its dependencies again instead of reusing existing builds | [build-chain-optimization.md](references/build-chain-optimization.md) |
 | Settings changed on one node do not reach the others | [diagnostics-page.md](references/diagnostics-page.md) |
 | Security: known vulnerabilities in the version, missing security patches, the custom encryption key — check on every server | [security.md](references/security.md) |
 | Internal properties, database and JVM settings the server started with | [startup-configuration.md](references/startup-configuration.md) |

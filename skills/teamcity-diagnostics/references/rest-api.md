@@ -48,6 +48,7 @@ means they are not available.
 | `GET /app/rest/debug/currentRequest/details` | How your own request reached the server: client and local address, scheme, server port, and all request headers (credentials masked). Shows whether a reverse proxy or load balancer sits in front of the server; see [Is there a proxy in front of the server](connecting.md#is-there-a-proxy-in-front-of-the-server). |
 | `GET /app/rest/debug/sessions` | Active HTTP sessions. A very large number points at a script or integration that logs in on every request. |
 | `GET /app/rest/debug/caches/builds/stats`, `/app/rest/debug/caches/buildPromotions/stats` | Sizes of the in-memory build caches. Useful together with heap usage. |
+| `GET /app/rest/debug/frozenSettings/id:<build id>` | The settings a build was started with, with secure values replaced, and its settings digest; since 2026.3. Needs *View build configuration settings* and *View build runtime data* in the project, not a server-wide permission. See [Comparing the settings of two builds](build-chain-optimization.md#comparing-the-settings-of-two-builds). |
 | `GET /app/rest/debug/dns/lookup/<host>` | How the server resolves a host name — for VCS, agent or proxy connectivity problems. |
 | `GET /app/rest/debug/database/tables` | Lists database tables. Running SQL through `/app/rest/debug/database/query/...` is disabled unless an administrator sets the `rest.debug.database.allow.query.prefixes` internal property; do not ask for it to be enabled. |
 
