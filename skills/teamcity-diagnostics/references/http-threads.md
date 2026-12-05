@@ -6,6 +6,10 @@ outside TeamCity — scripts, bots, dashboards, other integrations polling the R
 requests — is a common way to fill it: every request in that pool holds a thread until it finishes,
 and once all threads are busy, everything else waits.
 
+When the complaint is about the UI, and only some users or pages are slow, see
+[Slow UI](slow-ui.md#slow-ui) first: it tells the server from the network and the browser by matching
+what the browser recorded with the thread dumps.
+
 ## Is the pool full
 
 Take several [metrics](server-metrics.md#server-metrics) snapshots and compare

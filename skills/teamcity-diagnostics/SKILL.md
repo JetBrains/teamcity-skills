@@ -228,6 +228,7 @@ Read only the reference the problem needs. Each covers one area and links to the
 | Thread dumps the server saved itself | [saved-thread-dumps.md](references/saved-thread-dumps.md) |
 | Memory, garbage collection, code cache, class histogram | [memory.md](references/memory.md) |
 | Pages and the REST API are slow, all HTTP threads busy, heavy automation | [http-threads.md](references/http-threads.md) |
+| The UI is slow for a user: the browser, the network or the server; matching a HAR with thread dumps | [slow-ui.md](references/slow-ui.md) |
 | Builds do not start, the queue grows | [build-queue.md](references/build-queue.md) |
 | One build or configuration is slow | [slow-build.md](references/slow-build.md) |
 | Running builds hang, agents lose the connection | [hanging-builds.md](references/hanging-builds.md) |
