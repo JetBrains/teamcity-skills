@@ -1,7 +1,7 @@
 ---
 name: teamcity-diagnostics
-version: 0.2.2
-description: Diagnose performance and stability problems of a self-hosted (on-premises) TeamCity server, not TeamCity Cloud, using only what TeamCity itself exposes — the REST API (through the TeamCity CLI), server and agent logs, thread dumps, metrics, internal properties and version information. Use when a TeamCity server is slow, unresponsive, runs out of memory, has a growing build queue, hanging builds or disconnecting agents, or misbehaves after an upgrade or configuration change.
+version: 0.3.0
+description: Diagnose performance and stability problems of a self-hosted (on-premises) TeamCity server, not TeamCity Cloud, using only what TeamCity itself exposes — the REST API (through the TeamCity CLI), server and agent logs, thread dumps, metrics, internal properties and version information. Use when a TeamCity server is slow, unresponsive, runs out of memory, has a growing build queue, hanging builds or disconnecting agents, does not clean up builds or their data, or misbehaves after an upgrade or configuration change.
 ---
 
 # TeamCity Server Diagnostics
@@ -204,6 +204,7 @@ Read only the reference the problem needs. Each covers one area and links to the
 | Changes are detected late, Git is slow | [git.md](references/git.md) |
 | Third-party plugins as a cause | [plugins.md](references/plugins.md) |
 | Corrupted build logs | [corrupted-build-logs.md](references/corrupted-build-logs.md) |
+| A build, its artifacts or other data are not cleaned up | [cleanup.md](references/cleanup.md) |
 | Settings changed on one node do not reach the others | [diagnostics-page.md](references/diagnostics-page.md) |
 | Security: known vulnerabilities in the version, missing security patches, the custom encryption key — check on every server | [security.md](references/security.md) |
 | Internal properties, database and JVM settings the server started with | [startup-configuration.md](references/startup-configuration.md) |

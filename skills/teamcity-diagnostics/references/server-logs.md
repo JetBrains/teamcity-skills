@@ -47,7 +47,7 @@ so a missing file usually means "nothing happened there", not an error.
 | `teamcity-xmlrpc.log` | Messages between the server and agents or IDE plugins. | Agents disconnect or are slow to receive builds; mostly empty without a debug preset. |
 | `teamcity-agentPush.log` | Installing agents from the server. | Agent push fails. |
 | `teamcity-artifacts.log` | Artifact storage, including external storages such as S3. Errors only by default. | Artifacts are not published or cannot be downloaded. |
-| `teamcity-cleanup.log` | Clean-up runs, including the nightly [Git garbage collection](git.md#slow-checking-for-changes-with-git). | Disk space is not freed, clean-up runs too long, or the server is slow during clean-up. |
+| `teamcity-cleanup.log` | Clean-up runs, including the nightly [Git garbage collection](git.md#slow-checking-for-changes-with-git). | Disk space is not freed, a build or its data is [not cleaned up](cleanup.md#builds-or-data-not-cleaned-up), clean-up runs too long, or the server is slow during clean-up. |
 | `teamcity-diskusage.log` | Disk usage statistics. Errors only by default. | Rarely. |
 | `teamcity-flaky-tests.log` | Flaky test detection. | Tests are marked flaky unexpectedly, or flaky test analysis is slow. |
 | `teamcity-search.log` | The build search index. | Search does not find builds, or indexing loads the server. |
