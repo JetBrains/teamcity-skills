@@ -89,7 +89,8 @@ whether the logs are collected or stored elsewhere before drawing conclusions fr
   configuration files can contain passwords, tokens and connection strings. Redact values that look
   like credentials before showing or quoting them. Never ask the server to decrypt or unscramble a
   value. Nothing that identifies the installation goes to an outside service either, such as the
-  [TeamCity tracker](references/known-issues.md#known-issues-in-the-teamcity-tracker).
+  [TeamCity tracker](references/known-issues.md#known-issues-in-the-teamcity-tracker) or the
+  [knowledge base](references/knowledge-base.md#the-teamcity-knowledge-base).
 - **Snapshots lie.** A single thread dump, metrics read or queue size is one instant. Sample several
   times over a few minutes before calling something stuck, growing or saturated.
 - **One node at a time.** In a multi-node setup each node answers for itself: logs, thread dumps,
@@ -144,6 +145,30 @@ short:
 - If the server does not answer — it is down, does not finish starting or waits on its maintenance
   page — there is no REST API. Ask the user for an archive of the logs folder and continue on it:
   see [When the Server Does Not Answer](references/server-down.md#when-the-server-does-not-answer).
+
+## When the user brings a specific error
+
+An error message, a log line or an exception the user pasted, or one you found yourself, is
+often already known to JetBrains. Search for it every time, whatever the server's version, in this
+order:
+
+1. **Find it in the logs.** Get the full message and stack trace, the first time it appears, how
+   often it repeats and on which nodes (see
+   [Searching the server logs](references/searching-logs.md#searching-for-recent-errors)). A pasted
+   message is often shortened, and the root cause is usually further down the stack trace.
+2. **Search the tracker and the knowledge base** for the error text: the
+   [TeamCity tracker](references/known-issues.md#known-issues-in-the-teamcity-tracker) and the
+   [knowledge base](references/knowledge-base.md#the-teamcity-knowledge-base). First leave out
+   anything specific to this server: ids, names, URLs, paths and numbers. Put the rest in quotes,
+   and try a couple of phrasings. Search by the exception class and the root cause too.
+3. **Match the results to the evidence.** For a tracker issue, compare its `Fix versions` with the
+   server's version (see [Reading the result](references/known-issues.md#reading-the-result)). For
+   an article, compare its conditions and version with what the logs show. Say which parts match;
+   a similar title alone does not make it the cause.
+4. **Report.** Give the matching issues and articles with their links, and what follows from them:
+   a version to upgrade to that has the fix, a workaround to confirm with the TeamCity team, or a
+   configuration change. If nothing public matches, say so and go on with the diagnostics (see
+   [When nothing matches](references/known-issues.md#when-nothing-matches)).
 
 ## Keep this skill current
 
@@ -217,6 +242,7 @@ Read only the reference the problem needs. Each covers one area and links to the
 | Internal properties, database and JVM settings the server started with | [startup-configuration.md](references/startup-configuration.md) |
 | The problem started after an upgrade; downgrading | [upgrades.md](references/upgrades.md) |
 | Is it a known issue, is it fixed | [known-issues.md](references/known-issues.md) |
+| Has JetBrains support seen this error or symptom before, what solved it | [knowledge-base.md](references/knowledge-base.md) |
 | Is there a newer release, does it fix the problem | [known-issues.md](references/known-issues.md#fixes-released-after-the-servers-version) |
 | A problem is found: gathering the evidence and packing it with the conclusions into one zip for JetBrains | [evidence-archive.md](references/evidence-archive.md) |
 | Reporting the problem and sending logs, dumps or other large files to JetBrains | [known-issues.md](references/known-issues.md#sending-diagnostic-files-to-jetbrains) |
