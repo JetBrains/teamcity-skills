@@ -146,7 +146,7 @@ unpacked copy as often as needed; download again only when the time window or th
     pattern before going on (see
     [Never walk the whole logs folder](#server-files-logs-and-the-data-directory)).
 - The logs belong to the node that answered. In a multi-node setup, fetch them from each node
-  (see [Multi-node setups](connecting.md#multi-node-setups)).
+  (see [Multi-node setups](multi-node.md#multi-node-setups)).
 - **A download cannot show which node answered:** `-i` would mix the response headers into the zip
   and corrupt it. So right before each download, run the listing with `-i` and the same cookie, and
   check its `TeamCity-Node-Id` header. Simplest is to set the cookie once for both calls with

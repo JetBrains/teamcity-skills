@@ -60,9 +60,9 @@ they hold passwords and secure values (see
 [Server files](server-files.md#server-files-logs-and-the-data-directory)).
 
 Fetch the server-wide files once and the node files from every node, routed with the
-[node cookie](connecting.md#multi-node-setups) and checked against the `TeamCity-Node-Id` header.
+[node cookie](multi-node.md#multi-node-setups) and checked against the `TeamCity-Node-Id` header.
 The script is bash; in PowerShell, write each call as described in
-[Running on Windows](connecting.md#running-on-windows), with `cmd /c` for every file it saves:
+[Running on Windows](windows.md#running-on-windows), with `cmd /c` for every file it saves:
 
 ```bash
 out=teamcity-diagnostics-<yyyyMMdd-HHmm>

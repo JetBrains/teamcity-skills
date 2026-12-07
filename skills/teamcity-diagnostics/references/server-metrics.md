@@ -15,7 +15,7 @@ TEAMCITY_RO=1 TEAMCITY_URL=<server-url> teamcity api '/app/metrics?experimental=
 - Each `# HELP` line describes the metric that follows. `/app/rest/server/metrics` returns the same
   as JSON.
 - Each node reports its own metrics, tagged `nodeId="<node>"`. In a multi-node setup read them from
-  every node, with the [node cookie](connecting.md#multi-node-setups).
+  every node, with the [node cookie](multi-node.md#multi-node-setups).
 
 ## Reading the values
 

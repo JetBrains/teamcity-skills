@@ -24,7 +24,7 @@ TEAMCITY_RO=1 TEAMCITY_URL=<server-url> teamcity api '/app/rest/server/plugins?f
 - Not separately installed does not mean third-party: JetBrains publishes plugins that are not
   bundled too. The vendor is in the plugin's `teamcity-plugin.xml` (see below).
 
-In a multi-node setup, ask every node (with the [node cookie](connecting.md#multi-node-setups)): a plugin is
+In a multi-node setup, ask every node (with the [node cookie](multi-node.md#multi-node-setups)): a plugin is
 loaded by each node separately, so it can be loaded on some nodes and not on others. A list taken
 through the shared server URL describes the node that answered.
 

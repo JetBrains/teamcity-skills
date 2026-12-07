@@ -4,6 +4,20 @@ The server writes its logs to the `logs` folder of the installation (`TEAMCITY_L
 it). Download them as described in [Server files](server-files.md#server-files-logs-and-the-data-directory) and
 search the unpacked copy.
 
+## Logs kept somewhere else
+
+The skill knows only the default locations. An installation may send its logs or metrics elsewhere
+— a log aggregator, a monitoring system, a cloud logging service — or keep them somewhere other
+than the defaults: a customized `teamcity-server-log4j.xml`, logs written only to the console in a
+container, rotated logs moved to an archive. Then a log can look empty or an event as if it never
+happened. When a file the skill expects is missing, or the logs folder is nearly empty, ask the
+user where the logs are before drawing conclusions from their absence.
+
+If that is the case for your installation, update this file,
+[Server files](server-files.md#server-files-logs-and-the-data-directory),
+[Server Metrics](server-metrics.md#server-metrics) and
+[Build Agent Logs](agents.md#build-agent-logs) with where the data is and how to fetch it.
+
 ## Which log to read
 
 Start with `teamcity-server.log`, `teamcity-diagnostics.log` and `catalina.out` for any problem,

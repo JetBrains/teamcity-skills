@@ -5,6 +5,29 @@ it is fixed in a newer version. TeamCity's public tracker is the `TW` project at
 <https://youtrack.jetbrains.com/issues/TW>; give the user that link too, so they can browse it
 themselves.
 
+## When the user brings a specific error
+
+An error message, a log line or an exception the user pasted, or one you found yourself, is
+often already known to JetBrains. Search for it every time, whatever the server's version, in this
+order:
+
+1. **Find it in the logs.** Get the full message and stack trace, the first time it appears, how
+   often it repeats and on which nodes (see
+   [Searching the server logs](searching-logs.md#searching-for-recent-errors)). A pasted message is
+   often shortened, and the root cause is usually further down the stack trace.
+2. **Search the tracker and the knowledge base** for the error text: the tracker as described
+   below, and the [knowledge base](knowledge-base.md#the-teamcity-knowledge-base). First leave out
+   anything specific to this server: ids, names, URLs, paths and numbers. Put the rest in quotes,
+   and try a couple of phrasings. Search by the exception class and the root cause too.
+3. **Match the results to the evidence.** For a tracker issue, compare its `Fix versions` with the
+   server's version (see [Reading the result](#reading-the-result)). For an article, compare its
+   conditions and version with what the logs show. Say which parts match; a similar title alone
+   does not make it the cause.
+4. **Report.** Give the matching issues and articles with their links, and what follows from them:
+   a version to upgrade to that has the fix, a workaround to confirm with the TeamCity team, or a
+   configuration change. If nothing public matches, say so and go on with the diagnostics (see
+   [When nothing matches](#when-nothing-matches)).
+
 ## Querying it with the YouTrack CLI
 
 Use the official YouTrack CLI (`youtrack`). Check whether it is installed with
