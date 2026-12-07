@@ -103,6 +103,42 @@ with how many threads or slow requests each accounts for.
   dedicated user or token so its traffic is easy to identify. Do not suggest raising the number of
   HTTP threads: with heavy requests, more threads only let them load the server and the database
   further.
+- When the threads are taken by many parallel REST requests from a few users authenticated with
+  access tokens, the server itself can cap them: see
+  [Limiting parallel requests per user](#limiting-parallel-requests-per-user).
+
+## Limiting parallel requests per user
+
+Since TeamCity 2026.2.4 the server can cap how many requests one user has in progress at the same
+time. A request over the cap is not processed: the server answers it with `429 Too Many Requests`,
+so one user's automation cannot take the whole pool. This fits when most busy threads serve REST
+requests of a few users, each with an `access token name:` in the request description, and the
+automation behind them cannot be fixed quickly. It caps parallelism, not the request rate: a client
+that sends heavy requests one after another is not stopped.
+
+The cap is set through internal properties, so the [Ground Rules](../SKILL.md#ground-rules) apply:
+present it to the user as an option to agree on with the TeamCity team, together with the evidence —
+the users, token names and how many threads each holds — and do not pick the value yourself.
+
+- `teamcity.http.limiter.maxParallelRequestPerUser=<n>` — the cap. Not set, or below `1`, means no
+  limit, which is the default.
+- `teamcity.http.limiter.dryRun=true` — the server logs the requests over the cap
+  but still processes them. Turned on first, it shows who would be rejected at a given cap.
+
+When reading the evidence:
+
+- **Whether it is on.** Look for the properties in `config/internal.properties` (see
+  [Startup configuration](startup-configuration.md)). The server reads them on every request, so a
+  change takes effect without a restart.
+- **What it counts.** Only requests authenticated with an access token, so the UI and other logins
+  are not affected. They are counted per user, not per token — all tokens of one user share the
+  cap — and per node. Anonymous requests and agent requests are never counted.
+- **Rejected requests** leave a warning in `teamcity-server.log`:
+  `Too many parallel requests (current: <n>, limit: <n>) from <user>`. In dry-run mode the line is
+  `Detected too many parallel requests (current: <n>, limit: <n>) from <user>, not limiting because dry-run is enabled.`
+- **Response headers.** `X-Rate-Limit-ConcurrentLimit` carries the cap and
+  `X-Rate-Limit-ConcurrentRemaining` how many more parallel requests the user may start. A client can
+  use them to slow down before it gets a `429`.
 
 ## Interrupting a long-running request
 
