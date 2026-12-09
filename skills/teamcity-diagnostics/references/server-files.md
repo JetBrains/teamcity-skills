@@ -17,22 +17,47 @@ the zip locally and search the unpacked files.** Do not download log files one b
 the thread dumps, and both cost one request per file. Download once per node and search the
 unpacked copy as often as needed; download again only when the time window or the file set changes.
 
-- **List before you download.** One request shows what the logs folder holds — every file with
-  its size and time, thread dump folders included:
+- **Never walk the whole logs folder.** A server where an administrator configured periodic
+  thread dumps keeps thousands of dumps a day in `threadDumps-<date>/` folders — a dump every
+  10 seconds is 8,640 dumps a day, gigabytes per node, and the folders go back days or weeks.
+  Any request whose `pattern:` can match a folder name makes the server walk into every one of
+  those folders: `recursive:true` without a pattern, `pattern:*`, `pattern:**`, and also
+  `pattern:(-:threadDumps-*/**,**)`, because the final `**` walks the folders the exclusion was
+  meant to skip. On a server with about 3,700 dumps a day such a request took 41 seconds even when
+  it only counted the files, and a full recursive listing took almost two minutes; the slow
+  requests also set off the server's own [long-request thread dumps](saved-thread-dumps.md#thread-dumps-saved-by-the-server),
+  which then look like a server problem. Stopping the CLI does not stop the request on the server.
+  Patterns that match only file names, or that start inside one folder, take under a second:
+
+  | Fast | Slow: walks every dump folder |
+  |---|---|
+  | no locator, or a locator without `recursive:true` | `recursive:true` without `pattern:` |
+  | `pattern:(*.log*,catalina.out*)`, `pattern:teamcity-server.log*` | `pattern:*`, `pattern:**` |
+  | `pattern:threadDumps-2026-11-29/2026-11-29_14*` | `pattern:(-:threadDumps-*/**,**)`, `pattern:threadDumps-*/**` |
+  | `/children/threadDumps-2026-11-29` | |
+
+- **List before you download, one level at a time.** First the top level of the logs folder: every
+  log file with its size and time, and each dump folder as one entry:
 
   ```bash
   TEAMCITY_RO=1 TEAMCITY_URL=<server-url> teamcity api \
-    '/app/rest/server/files/logs?locator=recursive:true,modified:-1d&fields=count,file(fullName,size,modificationTime)' \
+    '/app/rest/server/files/logs?fields=count,file(name,size,modificationTime)' \
     > logs-listing.json
   ```
 
-  In listings, read `fullName`, the path inside the area: `name` is the bare file name and drops
-  the folder, so dumps from different days look alike.
+  Then count the dumps of the days you need, one folder per request, before downloading any of
+  them:
 
-  Check the count and the sizes. A server where an administrator configured periodic thread dumps
-  can hold thousands of dumps a day — a dump every 10 seconds is 8,640 dumps, gigabytes per node.
-  Files larger than the `size:` limit below are left out of the download; note them, so a missing
-  file is not mistaken for "no such log".
+  ```bash
+  TEAMCITY_RO=1 TEAMCITY_URL=<server-url> teamcity api \
+    '/app/rest/server/files/logs/children/threadDumps-2026-11-29?fields=count'
+  ```
+
+  In listings of dumps, read `fullName`, the path inside the area: `name` is the bare file name and
+  drops the folder, so dumps from different days look alike.
+
+  Check the count and the sizes. Files larger than the `size:` limit below are left out of the
+  download; note them, so a missing file is not mistaken for "no such log".
 
 - **Start small: the main logs and the newest dumps.** Downloading all recent logs of a large
   server can take a long time. For a basic health check, and as the first step of any
@@ -43,12 +68,15 @@ unpacked copy as often as needed; download again only when the time window or th
   TEAMCITY_RO=1 TEAMCITY_URL=<server-url> teamcity api \
     '/app/rest/server/files/logs/archived?name=teamcity_server_logs_main_%25timestamp%25.zip&locator=modified:-1d,size:100mb,pattern:(teamcity-server.log*,teamcity-diagnostics.log*)' \
     --raw > teamcity_server_logs_main.zip
-  # the thread dumps saved in the last 15 minutes
+  # the thread dumps saved in the last 15 minutes, from today's folder (the date in the server's time zone)
   TEAMCITY_RO=1 TEAMCITY_URL=<server-url> teamcity api \
-    '/app/rest/server/files/logs/archived?name=teamcity_server_dumps_newest_%25timestamp%25.zip&locator=modified:-15m,pattern:threadDumps-*/**' \
+    '/app/rest/server/files/logs/archived?name=teamcity_server_dumps_newest_%25timestamp%25.zip&locator=modified:-15m,pattern:threadDumps-2026-11-29/*' \
     --raw > teamcity_server_dumps_newest.zip
   ```
 
+  - Name the dump folder of the day; never `threadDumps-*/**`, which walks every day's folder (see
+    [Never walk the whole logs folder](#server-files-logs-and-the-data-directory)). Just after
+    midnight, add yesterday's folder as a second pattern.
   - Check the dump count first, by listing with the same locator. With periodic dumps 15 minutes
     can mean about 90 files: narrow it to `modified:-5m`, or take a sample (see
     [Thread dumps saved by the server](saved-thread-dumps.md#thread-dumps-saved-by-the-server)).
@@ -62,11 +90,12 @@ unpacked copy as often as needed; download again only when the time window or th
 
 - **Download all recent logs, without the dumps, when a lead needs them** — the cause is still
   unclear, or several areas are involved. One request returns every log file changed in the last
-  day as a single zip, leaving out thread dumps, memory dumps and traces:
+  day as a single zip. The pattern matches only files at the top of the logs folder, so thread
+  dumps, memory dumps and traces stay out, and the server does not walk their folders:
 
   ```bash
   TEAMCITY_RO=1 TEAMCITY_URL=<server-url> teamcity api \
-    '/app/rest/server/files/logs/archived?name=teamcity_server_logs_recent_%25timestamp%25.zip&locator=modified:-1d,size:100mb,pattern:(-:threadDumps-*/**,-:memoryDumps/**,-:traces-*/**,**)' \
+    '/app/rest/server/files/logs/archived?name=teamcity_server_logs_recent_%25timestamp%25.zip&locator=modified:-1d,size:100mb,pattern:(*.log*,catalina.out*)' \
     --raw > teamcity_server_logs_recent.zip
   ```
 
@@ -74,9 +103,11 @@ unpacked copy as often as needed; download again only when the time window or th
     `-1w`; units combine, as in `-2h30m`.
   - `size:100mb` skips any single file larger than 100 MB, such as a heap dump or an oversized
     log. It limits each file, not the zip.
-  - The `pattern:` part excludes the dump folders and then includes everything else with the final
-    `**`. The `**` is required: a pattern made of exclusions only matches nothing and returns an
-    empty zip.
+  - `*.log*` takes every log file and its rotated copies, `gc.log` and `java_error_*.log` (JVM
+    crash reports) included; `catalina.out*` is the only standard log without `.log` in its name.
+    A file under another name, from a plugin or a custom logging configuration, needs its own
+    pattern; the [top-level listing](#server-files-logs-and-the-data-directory) shows if there is
+    one.
   - `%25timestamp%25` is `%timestamp%` URL-encoded; the server replaces it with the current time,
     so the file name says when the logs were taken.
   - Download thread dumps separately, for the incident window only, after listing them — see
@@ -110,9 +141,12 @@ unpacked copy as often as needed; download again only when the time window or th
   - The zip is built on the server and has no total size limit. Before every download, list what
     matches with the same locator:
     `/app/rest/server/files/logs?locator=recursive:true,<same locator>&fields=count,file(fullName,size,modificationTime)`.
-    An empty listing means the locator is wrong, not that the files are missing.
+    An empty listing means the locator is wrong, not that the files are missing. The download takes
+    the same locator, so treat a pattern that is slow to list as slow to download too, and fix the
+    pattern before going on (see
+    [Never walk the whole logs folder](#server-files-logs-and-the-data-directory)).
 - The logs belong to the node that answered. In a multi-node setup, fetch them from each node
-  (see [Multi-node setups](connecting.md#multi-node-setups)).
+  (see [Multi-node setups](multi-node.md#multi-node-setups)).
 - **A download cannot show which node answered:** `-i` would mix the response headers into the zip
   and corrupt it. So right before each download, run the listing with `-i` and the same cookie, and
   check its `TeamCity-Node-Id` header. Simplest is to set the cookie once for both calls with

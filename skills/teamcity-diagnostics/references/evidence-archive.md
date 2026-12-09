@@ -60,9 +60,9 @@ they hold passwords and secure values (see
 [Server files](server-files.md#server-files-logs-and-the-data-directory)).
 
 Fetch the server-wide files once and the node files from every node, routed with the
-[node cookie](connecting.md#multi-node-setups) and checked against the `TeamCity-Node-Id` header.
+[node cookie](multi-node.md#multi-node-setups) and checked against the `TeamCity-Node-Id` header.
 The script is bash; in PowerShell, write each call as described in
-[Running on Windows](connecting.md#running-on-windows), with `cmd /c` for every file it saves:
+[Running on Windows](windows.md#running-on-windows), with `cmd /c` for every file it saves:
 
 ```bash
 out=teamcity-diagnostics-<yyyyMMdd-HHmm>
@@ -154,7 +154,8 @@ Keep it short and factual: a support engineer reads it first, then opens the fil
 
 1. **Redact secrets.** Replace the values of internal properties and JVM system properties that look
    like passwords, tokens or keys with `<redacted>`, and list the redacted names in
-   `conclusions.md`. Search the logs and dumps for credentials too (see
+   `conclusions.md`. Replace the token in every `Super user authentication token:` line of the
+   logs. Search the logs and dumps for credentials too (see
    [Sending diagnostic files to JetBrains](known-issues.md#sending-diagnostic-files-to-jetbrains)).
 2. **Show the user the file list** with sizes, and what you redacted. Logs and dumps still contain
    repository URLs, user names and IP addresses: let the user decide what stays.

@@ -56,7 +56,7 @@ sed -n '/name="loggingPreset"/,/<\/select>/p' node-<node-id>.html | grep -o 'val
 
 - The result is the active preset, for example `value="debug-vcs" selected`; `&lt;Default&gt;`
   means `<Default>`. If the node id in the header is not the node you asked for, the request did not
-  reach it — see [Multi-node setups](connecting.md#multi-node-setups). Leave the cookie out in a single-node
+  reach it — see [Multi-node setups](multi-node.md#multi-node-setups). Leave the cookie out in a single-node
   setup.
 - Do not read the `preset.conf` files in the data directory instead: they can be stale, and with a
   node started with a custom `-Dteamcity.node.data.path` they are not where you would look.

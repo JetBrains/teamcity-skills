@@ -4,6 +4,20 @@ The server writes its logs to the `logs` folder of the installation (`TEAMCITY_L
 it). Download them as described in [Server files](server-files.md#server-files-logs-and-the-data-directory) and
 search the unpacked copy.
 
+## Logs kept somewhere else
+
+The skill knows only the default locations. An installation may send its logs or metrics elsewhere
+— a log aggregator, a monitoring system, a cloud logging service — or keep them somewhere other
+than the defaults: a customized `teamcity-server-log4j.xml`, logs written only to the console in a
+container, rotated logs moved to an archive. Then a log can look empty or an event as if it never
+happened. When a file the skill expects is missing, or the logs folder is nearly empty, ask the
+user where the logs are before drawing conclusions from their absence.
+
+If that is the case for your installation, update this file,
+[Server files](server-files.md#server-files-logs-and-the-data-directory),
+[Server Metrics](server-metrics.md#server-metrics) and
+[Build Agent Logs](agents.md#build-agent-logs) with where the data is and how to fetch it.
+
 ## Which log to read
 
 Start with `teamcity-server.log`, `teamcity-diagnostics.log` and `catalina.out` for any problem,
@@ -47,7 +61,7 @@ so a missing file usually means "nothing happened there", not an error.
 | `teamcity-xmlrpc.log` | Messages between the server and agents or IDE plugins. | Agents disconnect or are slow to receive builds; mostly empty without a debug preset. |
 | `teamcity-agentPush.log` | Installing agents from the server. | Agent push fails. |
 | `teamcity-artifacts.log` | Artifact storage, including external storages such as S3. Errors only by default. | Artifacts are not published or cannot be downloaded. |
-| `teamcity-cleanup.log` | Clean-up runs, including the nightly [Git garbage collection](git.md#slow-checking-for-changes-with-git). | Disk space is not freed, clean-up runs too long, or the server is slow during clean-up. |
+| `teamcity-cleanup.log` | Clean-up runs, including the nightly [Git garbage collection](git.md#slow-checking-for-changes-with-git). | Disk space is not freed, a build or its data is [not cleaned up](cleanup.md#builds-or-data-not-cleaned-up), clean-up runs too long, or the server is slow during clean-up. |
 | `teamcity-diskusage.log` | Disk usage statistics. Errors only by default. | Rarely. |
 | `teamcity-flaky-tests.log` | Flaky test detection. | Tests are marked flaky unexpectedly, or flaky test analysis is slow. |
 | `teamcity-search.log` | The build search index. | Search does not find builds, or indexing loads the server. |

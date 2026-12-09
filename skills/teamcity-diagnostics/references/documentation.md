@@ -16,3 +16,7 @@ supported databases and Java versions, and log messages change between versions.
   version. Use it only when the question is about a newer version — for example what an upgrade
   would bring.
 - When you quote the documentation to the user, give the versioned link.
+- For a specific error or symptom, the documentation is one of three sources: the
+  [tracker](known-issues.md#known-issues-in-the-teamcity-tracker) for known bugs and their fixes, and the
+  [knowledge base](knowledge-base.md#the-teamcity-knowledge-base) for problems support has solved
+  before.
